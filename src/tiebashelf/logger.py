@@ -3,8 +3,11 @@ import logging
 import sys
 
 
-def setup_logger(name: str = "tieba_spider", level=logging.INFO) -> logging.Logger:
-    """配置统一的日志器（纯标准库，不依赖 Qt）"""
+def setup_logger(name: str = "tieba_spider", level=logging.INFO, stream=None) -> logging.Logger:
+    """配置统一的日志器（纯标准库，不依赖 Qt）。
+
+    默认输出到 stderr，保证 stdout 可以只放命令结果或 JSON 数据。
+    """
     logger = logging.getLogger(name)
     if logger.handlers:
         return logger  # 避免重复添加 handler
@@ -12,7 +15,8 @@ def setup_logger(name: str = "tieba_spider", level=logging.INFO) -> logging.Logg
     logger.setLevel(level)
 
     # 创建控制台处理器
-    stream = sys.stdout if sys.stdout is not None else sys.stderr
+    if stream is None:
+        stream = sys.stderr if sys.stderr is not None else sys.stdout
     console_handler = logging.StreamHandler(stream)
     console_handler.setLevel(level)
 

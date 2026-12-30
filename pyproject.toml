@@ -9,7 +9,7 @@ description = "Tieba (百度贴吧) content archiving & management tool"
 requires-python = ">=3.11"
 
 [project.scripts]
-tiebashelf = "tiebashelf.__main__:main"
+tiebashelf = "tiebashelf.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

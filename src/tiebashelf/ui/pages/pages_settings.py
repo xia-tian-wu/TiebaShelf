@@ -335,7 +335,7 @@ class PageSettings(QWidget):
         layout.addLayout(
             self._create_left_labels(
                 "数据目录",
-                "便携模式下的数据保存在程序所在目录（开发模式为项目根目录）的 data 文件夹。",
+                "便携模式下的数据保存在程序所在目录的 data 文件夹。",
             )
         )
         self.data_path_label = QLabel(str(DATA_DIR))

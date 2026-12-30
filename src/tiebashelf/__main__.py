@@ -1,6 +1,6 @@
 import sys
 
-from PySide6.QtCore import QSharedMemory, Qt, QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QIcon, QPalette
 from PySide6.QtWidgets import (
     QApplication,
@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from tiebashelf.config import APP_VERSION, PACKAGE_DIR
+from tiebashelf.instance_guard import acquire_instance_lock
 from tiebashelf.logger import logger as global_logger
 from tiebashelf.notification_identity import (
     APP_DISPLAY_NAME,
@@ -423,30 +424,36 @@ class MainWindow(QMainWindow):
 
 def main():
     register_windows_notification_identity()
-    shared_mem = QSharedMemory("TiebaShelf_SingleInstance")
-    if not shared_mem.create(1):
+    instance_lock = acquire_instance_lock()
+    if instance_lock is None:
         QMessageBox.critical(
             None,
             "程序已在运行",
-            "“贴吧书库”已经在运行中。\n\n请切换到已打开的窗口。"
+            "“贴吧书库”已有实例正在运行，或命令行任务正在执行。\n\n"
+            "请切换到已打开的窗口，或等待命令行任务结束后再启动。"
         )
         sys.exit(1)
-    app = QApplication(sys.argv)
-    app.setApplicationName(APP_DISPLAY_NAME)
-    app.setApplicationDisplayName(APP_DISPLAY_NAME)
-    app.setOrganizationName("XiaTianWu")
-    if QSystemTrayIcon.isSystemTrayAvailable():
-        app.setQuitOnLastWindowClosed(False)
-    window = MainWindow(app)
-    window.resize(1000, 600)
-    window.show()
-    style_path = PACKAGE_DIR / "ui" / "style.css"
+
     try:
-        with open(style_path, "r", encoding="utf-8") as f:
-            app.setStyleSheet(f.read())
-    except FileNotFoundError:
-        global_logger.warning(f"样式文件不存在：{style_path}，使用默认样式")
-    sys.exit(app.exec())
+        app = QApplication(sys.argv)
+        app.setApplicationName(APP_DISPLAY_NAME)
+        app.setApplicationDisplayName(APP_DISPLAY_NAME)
+        app.setOrganizationName("XiaTianWu")
+        if QSystemTrayIcon.isSystemTrayAvailable():
+            app.setQuitOnLastWindowClosed(False)
+        window = MainWindow(app)
+        window.resize(1000, 600)
+        window.show()
+        style_path = PACKAGE_DIR / "ui" / "style.css"
+        try:
+            with open(style_path, "r", encoding="utf-8") as f:
+                app.setStyleSheet(f.read())
+        except FileNotFoundError:
+            global_logger.warning(f"样式文件不存在：{style_path}，使用默认样式")
+        exit_code = app.exec()
+    finally:
+        instance_lock.release()
+    sys.exit(exit_code)
 
 
 if __name__ == "__main__":
