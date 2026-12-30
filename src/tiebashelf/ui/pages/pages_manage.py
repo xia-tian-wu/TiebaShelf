@@ -1351,15 +1351,15 @@ class PageManage(QWidget):
         self.enable_all_controls()
 
         # 统计结果
-        success_count = sum(1 for r in results if r['status'] in ['success', 'no_update'])
+        success_count = sum(1 for r in results if r['status'] == 'success')
         error_count = sum(1 for r in results if r['status'] == 'error')
-
+        skipped_count = sum(1 for r in results if r['status'] == 'no_update') 
         # 更新UI+提示
-        self.status_label.setText(f"完成！成功: {success_count}, 失败: {error_count}")
-        
+        self.status_label.setText(f"完成！成功: {success_count}, 失败: {error_count}, 跳过: {skipped_count}")
+
         QMessageBox.information(
             self, "完成",
-            f"处理完成！\n成功: {success_count}\n失败: {error_count}"
+            f"处理完成！\n成功: {success_count}\n失败: {error_count}\n跳过: {skipped_count}"
         )
         self.cleanup_after_task()
 
