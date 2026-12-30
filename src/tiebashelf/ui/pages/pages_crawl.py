@@ -108,6 +108,10 @@ class PageCrawl(QWidget):
     def start_crawl(self):
         """开始爬取主入口：URL 校验→归一化→去重→用户选择→任务执行"""
         try:
+            if self.main_window and self.main_window.any_task_running(exclude=self):
+                QMessageBox.information(self, "其他任务执行中", "当前有其他任务正在执行，请等待完成后再操作。")
+                return
+
             # 1. 空输入校验
             urls_text = self.url_input.toPlainText().strip()
             if not urls_text:
@@ -225,6 +229,9 @@ class PageCrawl(QWidget):
     def start_async_crawl(self, new_urls=None, update_urls=None):
         """启动异步任务"""
         try:
+            if self.main_window and self.main_window.any_task_running(exclude=self):
+                QMessageBox.information(self, "其他任务执行中", "当前有其他任务正在执行，请等待完成后再操作。")
+                return
             asyncio.set_event_loop(asyncio.new_event_loop())
             self._cleanup_done = False  # 重置清理标志
             

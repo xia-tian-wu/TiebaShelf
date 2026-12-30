@@ -10,7 +10,8 @@ class ToggleSwitch(QWidget):
         super().__init__(parent)
         self.setFixedSize(40, 22)
         self._checked = False
-        self._offset = 0  # 私有变量，存储offset的实际值
+        # 关闭状态下滑块应在 x=2（不是 0），避免首次显示时位置偏移
+        self._offset = 2  # 私有变量，存储offset的实际值
         
         # 直接使用注册后的"offset"属性，Qt可识别，无报错
         self._animation = QPropertyAnimation(self, b"offset", self)
@@ -29,8 +30,17 @@ class ToggleSwitch(QWidget):
     
     def isChecked(self):
         return self._checked
-        
+
+    def set_checked_silently(self, checked):
+        """直接同步状态与滑块位置，不播放动画、不发送 toggled 信号（用于初始化/刷新）。"""
+        checked = bool(checked)
+        self._animation.stop()
+        self._checked = checked
+        self._offset = 20 if checked else 2
+        self.update()
+
     def setChecked(self, checked):
+        checked = bool(checked)
         if self._checked != checked:
             self._checked = checked
             end_value = 20 if checked else 2
@@ -39,7 +49,7 @@ class ToggleSwitch(QWidget):
             self._animation.setEndValue(end_value)
             self._animation.start()
             self.toggled.emit(checked)
-            
+
     def mousePressEvent(self, event):
         self.setChecked(not self._checked)
         

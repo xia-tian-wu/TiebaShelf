@@ -31,6 +31,7 @@ from tiebashelf.exporter import export_posts
 from tiebashelf.logger import logger
 from tiebashelf.spider.index_manage import IndexManager
 from tiebashelf.spider.utils import json_to_md_path
+from tiebashelf.task_manager import TaskManager
 from tiebashelf.ui.pages.markdown_viewer_page import MarkdownViewerWindow
 from tiebashelf.ui.pages.widgets.async_worker import AsyncWorker
 from tiebashelf.ui.pages.widgets.tag_chip_button import TagChipButton
@@ -46,6 +47,7 @@ class ManageItemWidget(QWidget):
     open_in_viewer_requested = Signal(str, str)  # file_path, display_name
     manage_tags_requested = Signal(str)
     toggle_pin_requested = Signal(str)
+    add_to_schedule_requested = Signal(str)
 
     def __init__(self, post_key: str, display_name: str, url: str, file_path: str,
                  tags: list[str] | None = None, pinned: bool = False, parent=None):
@@ -57,6 +59,7 @@ class ManageItemWidget(QWidget):
         self.tags = tags or []
         self.pinned = pinned
         self.is_batch_mode = False
+        self.is_scheduled = False
         self.checkbox = None
         self.update_btn = None
         self.recrawl_btn = None
@@ -80,6 +83,17 @@ class ManageItemWidget(QWidget):
         self.name_label.setStyleSheet("font-size: 13px;")
         self.name_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.row1_layout.addWidget(self.name_label)
+
+        # 已加入定时任务的标记
+        self.schedule_badge = QLabel("定时")
+        self.schedule_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.schedule_badge.setStyleSheet(
+            "background: #cce0ff; color: #1a4a7a; font-size: 11px; font-weight: bold; "
+            "border-radius: 8px; padding: 1px 6px;"
+        )
+        self.schedule_badge.setToolTip("该帖子已包含在定时任务中")
+        self.schedule_badge.hide()
+        self.row1_layout.addWidget(self.schedule_badge)
 
         # 宽度占位，避免批量模式下刷新坍缩
         self._h_keeper = QWidget()
@@ -127,6 +141,11 @@ class ManageItemWidget(QWidget):
             f"📌 {self.display_name}" if self.pinned else self.display_name
         )
 
+    def set_scheduled(self, scheduled: bool):
+        """显示/隐藏“已加入定时任务”标记"""
+        self.is_scheduled = bool(scheduled)
+        self.schedule_badge.setVisible(self.is_scheduled)
+
     def refresh_tags_row(self):
         """根据 self.tags 重建 tag chips（50×28 薄荷绿胶囊）"""
         for chip in self.tag_chips:
@@ -173,7 +192,14 @@ class ManageItemWidget(QWidget):
         tag_action = QAction("管理标签", self)
         tag_action.triggered.connect(self.open_tag_editor)
         menu.addAction(tag_action)
-        
+
+        # 加入定时任务
+        schedule_action = QAction("加入定时任务...", self)
+        schedule_action.triggered.connect(
+            lambda: self.add_to_schedule_requested.emit(self.post_key)
+        )
+        menu.addAction(schedule_action)
+
         menu.addSeparator()
 
         # “打开本地文件”
@@ -580,10 +606,6 @@ class PageManage(QWidget):
         self.init_ui()
         # 初始化时加载帖子列表
         self.load_posts()
-        
-        # 绑定主窗口切换页面信号（实现切到管理页自动刷新）
-        if self.main_window and hasattr(self.main_window, 'page_switched'):
-            self.main_window.page_switched.connect(self.on_page_switched)
 
     def init_ui(self):
         layout = QVBoxLayout()
@@ -671,14 +693,22 @@ class PageManage(QWidget):
         self.batch_recrawl_btn = QPushButton("批量重新爬取")
         self.batch_delete_btn = QPushButton("批量删除")
         self.batch_export_btn = QPushButton("批量导出")
+        self.batch_schedule_btn = QPushButton("批量加入定时")
 
         # 批量操作按钮事件
         self.batch_update_btn.clicked.connect(self.batch_update)
         self.batch_recrawl_btn.clicked.connect(self.batch_recrawl)
         self.batch_delete_btn.clicked.connect(self.batch_delete)
         self.batch_export_btn.clicked.connect(self.batch_export)
+        self.batch_schedule_btn.clicked.connect(self.batch_add_schedule)
 
-        for btn in [self.batch_update_btn, self.batch_recrawl_btn, self.batch_delete_btn, self.batch_export_btn]:
+        for btn in [
+            self.batch_update_btn,
+            self.batch_recrawl_btn,
+            self.batch_delete_btn,
+            self.batch_export_btn,
+            self.batch_schedule_btn,
+        ]:
             batch_btn_layout.addWidget(btn)
 
         self.batch_button_bar.hide()
@@ -693,8 +723,6 @@ class PageManage(QWidget):
 
     def load_posts(self):
         """加载/刷新所有索引中的帖子"""
-        if self.main_window:
-            self.main_window._index_needs_refresh = False
         try:
             # 清除现有项
             self.list_widget.clear()
@@ -704,6 +732,7 @@ class PageManage(QWidget):
             current_batch_mode = self.batch_mode
             self.selected_keys.clear()
 
+            scheduled_keys = self._get_scheduled_keys()
             index_data, _ = self.index_manager.load_index()
             if not index_data:
                 self.status_label.setText("暂无帖子数据")
@@ -733,7 +762,9 @@ class PageManage(QWidget):
                     item_widget.open_in_viewer_requested.connect(self.open_markdown_in_viewer)
                     item_widget.manage_tags_requested.connect(self.open_tag_editor)
                     item_widget.toggle_pin_requested.connect(self.handle_toggle_pin)
+                    item_widget.add_to_schedule_requested.connect(self.add_post_to_schedule)
                     item_widget.set_batch_mode(current_batch_mode)
+                    item_widget.set_scheduled(post_key in scheduled_keys)
 
                     item = QListWidgetItem()
                     item.setSizeHint(item_widget.sizeHint())
@@ -753,6 +784,26 @@ class PageManage(QWidget):
             logger.error(f"加载帖子列表失败: {e}\n{traceback.format_exc()}")
             self.status_label.setText(f"加载失败: {str(e)}")
     
+    @staticmethod
+    def _get_scheduled_keys() -> set[str]:
+        """读取所有定时任务包含的 post_key 集合（失败时返回空集合）"""
+        try:
+            from tiebashelf.task_manager import TaskManager
+
+            keys: set[str] = set()
+            for task in TaskManager().list_tasks():
+                keys.update(task.get("post_keys") or [])
+            return keys
+        except Exception as e:
+            logger.warning(f"读取定时任务帖子标记失败: {e}")
+            return set()
+
+    def refresh_schedule_marks(self):
+        """定时任务增删改后刷新帖子上的定时标记"""
+        scheduled_keys = self._get_scheduled_keys()
+        for post_key, widget in self.items.items():
+            widget.set_scheduled(post_key in scheduled_keys)
+
     def apply_filters(self):
         """应用搜索和类型过滤"""
         search_text = self.search_input.text().lower()
@@ -820,13 +871,6 @@ class PageManage(QWidget):
         self.viewer_window.activateWindow()
         self.viewer_window.raise_()
 
-    def on_page_switched(self, page_index: int):
-        """主窗口切换页面时触发：切到管理页（索引1）则刷新"""
-        if page_index == 1:
-            if self.main_window and self.main_window._index_needs_refresh:
-                self.load_posts()
-                self.main_window._index_needs_refresh = False
-
     @Slot(bool)
     def toggle_batch_mode(self, enabled: bool):
         """切换批量模式"""
@@ -864,6 +908,7 @@ class PageManage(QWidget):
         self.batch_recrawl_btn.setEnabled(has_selection)
         self.batch_delete_btn.setEnabled(has_selection)
         self.batch_export_btn.setEnabled(has_selection)
+        self.batch_schedule_btn.setEnabled(has_selection)
 
     def handle_toggle_pin(self, post_key: str):
         """切换帖子置顶状态"""
@@ -929,6 +974,7 @@ class PageManage(QWidget):
         self.batch_recrawl_btn.setEnabled(False)
         self.batch_delete_btn.setEnabled(False)
         self.batch_export_btn.setEnabled(False)
+        self.batch_schedule_btn.setEnabled(False)
         
         # 禁用刷新按钮
         self.refresh_btn.setEnabled(False)
@@ -968,7 +1014,9 @@ class PageManage(QWidget):
     # === 单个操作 ===
     def handle_single_post(self, post_key: str, task_type: str):
         """处理单个帖子的增量更新或重新爬取"""
-        if self.is_task_running:
+        if self.is_task_running or (
+            self.main_window and self.main_window.any_task_running(exclude=self)
+        ):
             QMessageBox.warning(self, "操作受限", "当前有任务正在执行，请等待完成后再操作。")
             return
             
@@ -999,9 +1047,60 @@ class PageManage(QWidget):
         """处理单个帖子的重新爬取"""
         self.handle_single_post(post_key, task_type="recrawl")
        
+    @staticmethod
+    def _build_schedule_delete_notice(post_keys: list[str]) -> str:
+        """检测将删除的帖子是否被定时任务引用，返回确认提示补充文本。"""
+        try:
+            tasks = TaskManager().find_tasks_with_posts(post_keys)
+        except Exception as e:
+            logger.warning(f"检查定时任务引用失败: {e}")
+            return ""
+        if not tasks:
+            return ""
+        names = "、".join(f"「{t.get('name', t.get('id', ''))}」" for t in tasks)
+        return (
+            f"\n\n以下定时任务引用了这些帖子：{names}\n"
+            "删除后会同步从这些任务中移除对应帖子；若任务不再包含有效的本地帖子，将自动删除该定时任务。"
+        )
+
+    @staticmethod
+    def _describe_task_sync_result(result: dict) -> str:
+        parts = []
+        updated = result.get("updated") or []
+        deleted = result.get("deleted") or []
+        if updated:
+            names = "、".join(f"「{item.get('name', item.get('id', ''))}」" for item in updated)
+            parts.append(f"已更新定时任务 {names}")
+        if deleted:
+            names = "、".join(f"「{item.get('name', item.get('id', ''))}」" for item in deleted)
+            parts.append(f"已删除无剩余帖子的定时任务 {names}")
+        return "；".join(parts)
+
+    def _sync_scheduled_tasks_after_delete(self, deleted_keys: list[str]) -> dict:
+        """帖子删除成功后，把它们从定时任务中移除，并删除没有剩余帖子的任务。"""
+        if not deleted_keys:
+            return {"updated": [], "deleted": []}
+        try:
+            index_data, _ = self.index_manager.load_index()
+            result = TaskManager().remove_posts_from_tasks(
+                deleted_keys,
+                valid_post_keys=set(index_data.keys()),
+            )
+        except Exception as e:
+            logger.warning(f"同步更新定时任务失败: {e}")
+            return {"updated": [], "deleted": []}
+        if result.get("updated") or result.get("deleted"):
+            self.refresh_schedule_marks()
+            task_page = getattr(self.main_window, "task_page", None) if self.main_window else None
+            if task_page is not None:
+                task_page.refresh_tasks()
+        return result
+
     def handle_delete(self, post_key: str):
         """处理单个帖子的删除"""
-        if self.is_task_running:
+        if self.is_task_running or (
+            self.main_window and self.main_window.any_task_running(exclude=self)
+        ):
             QMessageBox.warning(self, "操作受限", "当前有任务正在执行，请等待完成后再操作。")
             return
             
@@ -1015,12 +1114,14 @@ class PageManage(QWidget):
             post_info = index_data[post_key]
             post_id = post_info['post_id']
             see_lz = post_info['see_lz']
+            schedule_notice = self._build_schedule_delete_notice([post_key])
             
             # 确认删除
             reply = QMessageBox.question(
                 self, 
                 "确认删除", 
-                f"确定要删除帖子「'{post_info['display_name']}'」吗？\n此操作将删除所有相关数据。",
+                f"确定要删除帖子「'{post_info['display_name']}'」吗？\n此操作将删除所有相关数据。"
+                f"{schedule_notice}",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
             )
             
@@ -1035,7 +1136,12 @@ class PageManage(QWidget):
                 if success:
                     # 删除成功，重新加载列表
                     self.load_posts()
-                    self.status_label.setText(f"删除帖子「{post_info['display_name']}」成功")
+                    sync_result = self._sync_scheduled_tasks_after_delete([post_key])
+                    sync_text = self._describe_task_sync_result(sync_result)
+                    status = f"删除帖子「{post_info['display_name']}」成功"
+                    if sync_text:
+                        status += f"（{sync_text}）"
+                    self.status_label.setText(status)
                 else:
                     self.status_label.setText(f"删除帖子「{post_info['display_name']}」失败")
                     
@@ -1051,7 +1157,9 @@ class PageManage(QWidget):
     # === 批量操作 ===
     def handle_batch(self, task_type: str):
         """批量增量更新"""
-        if self.is_task_running:
+        if self.is_task_running or (
+            self.main_window and self.main_window.any_task_running(exclude=self)
+        ):
             QMessageBox.warning(self, "操作受限", "当前有任务正在执行，请等待完成后再操作。")
             return
             
@@ -1091,7 +1199,9 @@ class PageManage(QWidget):
 
     def batch_delete(self):
         """批量删除"""
-        if self.is_task_running:
+        if self.is_task_running or (
+            self.main_window and self.main_window.any_task_running(exclude=self)
+        ):
             QMessageBox.warning(self, "操作受限", "当前有任务正在执行，请等待完成后再操作。")
             return
             
@@ -1099,11 +1209,13 @@ class PageManage(QWidget):
             QMessageBox.information(self, "提示", "请先选择要操作的帖子。")
             return
         
+        schedule_notice = self._build_schedule_delete_notice(list(self.selected_keys))
         # 确认删除
         reply = QMessageBox.question(
             self, 
             "确认批量删除", 
-            f"确定要删除选中的 {len(self.selected_keys)} 个帖子吗？\n此操作将删除所有相关数据。",
+            f"确定要删除选中的 {len(self.selected_keys)} 个帖子吗？\n此操作将删除所有相关数据。"
+            f"{schedule_notice}",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
         )
         
@@ -1117,6 +1229,7 @@ class PageManage(QWidget):
                 index_data, _ = self.index_manager.load_index()
                 success_count = 0
                 failed_count = 0
+                deleted_keys: list[str] = []
                 
                 for post_key in self.selected_keys:
                     if post_key in index_data:
@@ -1127,12 +1240,18 @@ class PageManage(QWidget):
                         success = self.index_manager.delete_post(post_id, see_lz)
                         if success:
                             success_count += 1
+                            deleted_keys.append(post_key)
                         else:
                             failed_count += 1
                 
                 # 删除完成后重新加载列表
                 self.load_posts()
-                self.status_label.setText(f"批量删除完成：成功 {success_count} 个，失败 {failed_count} 个")
+                sync_result = self._sync_scheduled_tasks_after_delete(deleted_keys)
+                sync_text = self._describe_task_sync_result(sync_result)
+                status = f"批量删除完成：成功 {success_count} 个，失败 {failed_count} 个"
+                if sync_text:
+                    status += f"（{sync_text}）"
+                self.status_label.setText(status)
                 
                 # 清空选中状态
                 self.clear_selection()
@@ -1145,6 +1264,25 @@ class PageManage(QWidget):
                 self.status_label.setText(f"批量删除失败: {str(e)}")
                 self.enable_all_controls()
                 self.is_task_running = False
+
+    def add_post_to_schedule(self, post_key: str):
+        """将单个帖子带入新建定时任务对话框"""
+        self._open_schedule_dialog([post_key])
+
+    def batch_add_schedule(self):
+        """将批量选中的帖子带入新建定时任务对话框"""
+        if not self.selected_keys:
+            QMessageBox.information(self, "提示", "请先选择要加入定时任务的帖子。")
+            return
+        self._open_schedule_dialog(list(self.selected_keys))
+
+    def _open_schedule_dialog(self, post_keys: list[str]):
+        if not self.main_window:
+            return
+        task_page = getattr(self.main_window, "task_page", None)
+        if task_page is None:
+            return
+        task_page.create_task_with_posts(post_keys)
 
     def batch_export(self):
         """批量导出"""

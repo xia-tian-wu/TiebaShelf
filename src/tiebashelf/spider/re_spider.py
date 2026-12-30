@@ -8,7 +8,7 @@ from typing import Dict, List, Optional, Tuple
 from rs_aiotieba import Post, Posts, get_posts
 
 import tiebashelf.spider.exceptions as ex
-from tiebashelf.config import IMAGES_DIR, POSTS_DIR
+from tiebashelf.config import DATA_DIR, IMAGES_DIR, POSTS_DIR
 from tiebashelf.logger import logger
 from tiebashelf.markdown_builder import convert_post_json_to_markdown
 from tiebashelf.spider.image_link import TiebaImageDownloader
@@ -33,7 +33,7 @@ class TiebaShelf:
         初始化爬虫对象
         """
         self.index_manager = IndexManager()
-        self.index_path = Path('data') / 'index.json'
+        self.index_path = DATA_DIR / 'index.json'
 
         # 并发控制：获取内容用独立 semaphore，下载图片另用一个
         self._fetch_semaphore = asyncio.Semaphore(4)
