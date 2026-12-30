@@ -1,6 +1,6 @@
 from PySide6.QtWidgets import QTextBrowser, QVBoxLayout, QWidget
 
-from tiebashelf.config import PACKAGE_DIR
+from tiebashelf.config import APP_VERSION, PACKAGE_DIR
 
 
 class PageFuture(QWidget):
@@ -42,4 +42,4 @@ class PageFuture(QWidget):
     def _load_html_content(self) -> str:
         html_path = PACKAGE_DIR / 'ui' / 'pages' / 'introduction.html'
         with open(html_path, 'r', encoding='utf-8') as f:
-            return f.read()
+            return f.read().replace("TiebaShelf version", f"TiebaShelf v{APP_VERSION}")

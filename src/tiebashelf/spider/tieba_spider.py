@@ -16,6 +16,7 @@ from tiebashelf.config import (
 
 from typing import Optional, List, Dict, Tuple
 from tiebashelf.spider.type_models import PostData, FloorData, PostIndex 
+from tiebashelf.utils import atomic_write_json
 
 # 网络/异步（爬虫核心IO）
 import asyncio
@@ -1092,8 +1093,7 @@ class TiebaShelf:
             post_data['post_id'], post_data['see_lz'], post_data['title']
         )
         filepath = os.path.join(POSTS_DIR, filename)
-        with open(filepath, 'w', encoding='utf-8') as f:
-            json.dump(post_data, f, ensure_ascii=False, indent=2)
+        atomic_write_json(Path(filepath), post_data)
         logger.info(f"帖子数据已保存：{filepath}")
         try:
             md_path = convert_post_json_to_markdown(filepath)

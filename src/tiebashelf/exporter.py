@@ -1,14 +1,14 @@
-import json
 import shutil
 from datetime import datetime
 from pathlib import Path
 from typing import List
 
-from tiebashelf.config import DATA_DIR, IMAGES_DIR
+from tiebashelf.config import APP_VERSION, DATA_DIR, IMAGES_DIR
 from tiebashelf.logger import logger
 from tiebashelf.markdown_builder import convert_post_json_to_markdown
 from tiebashelf.spider.index_manage import IndexManager
 from tiebashelf.spider.utils import get_display_name, post_subdir_name
+from tiebashelf.utils import atomic_copy_file, atomic_write_json
 
 
 def export_posts(post_keys: List[str], export_root: str | Path, index_manager: IndexManager):
@@ -92,7 +92,7 @@ def export_posts(post_keys: List[str], export_root: str | Path, index_manager: I
         json_filename = json_path.name
         dst_json = export_posts_dir / json_filename
         try:
-            shutil.copy2(json_path, dst_json)
+            atomic_copy_file(json_path, dst_json)
         except Exception as e:
             logger.warning(f"复制 JSON 失败 {json_filename}: {e}")
             continue
@@ -117,15 +117,14 @@ def export_posts(post_keys: List[str], export_root: str | Path, index_manager: I
     export_data = {
         "export_version": "1.0",
         "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "tool": "TiebaShelf v2.8",
+        "tool": f"TiebaShelf v{APP_VERSION}",
         "total_posts": len(export_list),
         "posts": export_list,
     }
 
     export_json_path = export_dir / "export.json"
     try:
-        with open(export_json_path, 'w', encoding='utf-8') as f:
-            json.dump(export_data, f, ensure_ascii=False, indent=2)
+        atomic_write_json(export_json_path, export_data)
     except Exception as e:
         logger.error(f"写入 export.json 失败: {e}")
         return None

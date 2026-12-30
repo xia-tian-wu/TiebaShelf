@@ -5,14 +5,13 @@ from __future__ import annotations
 
 import copy
 import json
-import os
-import tempfile
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Iterable
 
 from tiebashelf.config import DATA_DIR
 from tiebashelf.logger import logger
+from tiebashelf.utils import atomic_write_json
 
 TASKS_VERSION = 1
 
@@ -134,29 +133,6 @@ def normalize_post_keys(post_keys: list[Any]) -> list[str]:
             seen.add(key)
             result.append(key)
     return result
-
-
-def atomic_write_json(path: Path, data: Any) -> None:
-    """先写同目录临时文件，再原子替换目标文件。"""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(
-        prefix=f".{path.name}.",
-        suffix=".tmp",
-        dir=str(path.parent),
-    )
-
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp_name, path)
-    except Exception:
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass
-        raise
 
 
 def _scheduled_dt(task: dict[str, Any], day: date) -> datetime | None:

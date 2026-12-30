@@ -1038,6 +1038,14 @@ class PageTask(QWidget):
             else:
                 logger.info(f"定时任务「{self.current_task_name}」进度 {done}/{total}：{post_key} {status_text}")
 
+    def _notify_task_result_enabled(self) -> bool:
+        if not self.main_window:
+            return False
+        settings = getattr(self.main_window, "settings", None)
+        if settings is None:
+            return True
+        return bool(settings.get("notify_task_finished", True))
+
     def _cleanup_worker(self) -> None:
         if self.worker_thread is not None:
             if self.worker_thread.isRunning():
@@ -1074,7 +1082,10 @@ class PageTask(QWidget):
 
         if result.get("success", 0) > 0 and self.main_window:
             self.main_window._refresh_manage_page()
-        if self._current_trigger == "scheduled" and self.main_window:
+        if (
+            self._current_trigger == "scheduled"
+            and self._notify_task_result_enabled()
+        ):
             self.main_window.notify_tray(
                 "定时任务执行完成",
                 f"「{task_name}」：成功 {result.get('success', 0)}，"
@@ -1096,7 +1107,7 @@ class PageTask(QWidget):
         logger.error(f"定时任务「{task_name}」执行失败：{error_msg}")
         if self._current_trigger == "manual":
             QMessageBox.critical(self, "执行失败", f"任务「{task_name}」执行失败：\n{error_msg}")
-        elif self.main_window:
+        elif self._notify_task_result_enabled():
             self.main_window.notify_tray("定时任务执行失败", f"「{task_name}」：{error_msg}")
         self.current_task_name = ""
         self.refresh_tasks()

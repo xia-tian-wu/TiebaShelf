@@ -1,9 +1,10 @@
 import sys
 
-from PySide6.QtCore import QSharedMemory, Qt
+from PySide6.QtCore import QSharedMemory, Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QIcon, QPalette
 from PySide6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -21,13 +22,19 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from tiebashelf.config import PACKAGE_DIR
+from tiebashelf.config import APP_VERSION, PACKAGE_DIR
 from tiebashelf.logger import logger as global_logger
+from tiebashelf.notification_identity import (
+    APP_DISPLAY_NAME,
+    register_windows_notification_identity,
+)
+from tiebashelf.settings import SettingsManager
 from tiebashelf.ui.log_handler import add_ui_handler, remove_ui_handler
 from tiebashelf.ui.pages.introduction_page import PageFuture
 from tiebashelf.ui.pages.pages_crawl import PageCrawl
 from tiebashelf.ui.pages.pages_import import PageImport
 from tiebashelf.ui.pages.pages_manage import PageManage
+from tiebashelf.ui.pages.pages_settings import PageSettings
 from tiebashelf.ui.pages.pages_task import PageTask
 from tiebashelf.ui.pages.widgets.markdown_viewer import cleanup_stale_temp_html
 from tiebashelf.ui.pages.widgets.progress_manager import TaskProgressManager
@@ -38,12 +45,15 @@ class MainWindow(QMainWindow):
     PAGE_MANAGE = 1
     PAGE_TASKS = 2
     PAGE_IMPORT = 3
-    PAGE_ABOUT = 4
+    PAGE_SETTINGS = 4
+    PAGE_ABOUT = 5
 
-    def __init__(self, app_instance: QApplication):
+    def __init__(self, app_instance: QApplication, settings_manager: SettingsManager | None = None):
         super().__init__()
         cleanup_stale_temp_html()
-        self.setWindowTitle("TiebaShelf v2.8")
+        self.settings = settings_manager or SettingsManager()
+        self._cleaned_up = False
+        self.setWindowTitle(f"TiebaShelf v{APP_VERSION}")
 
         self.setMinimumSize(1000, 600)
         icon_path = PACKAGE_DIR / 'ui' / 'momo.ico'
@@ -62,7 +72,7 @@ class MainWindow(QMainWindow):
         # === 左侧：书签式导航 ===
         self.nav_list = QListWidget()
         self.nav_list.setObjectName("navigationList")
-        self.nav_list.addItems(["爬取", "管理", "定时任务", "导入", "项目介绍"])
+        self.nav_list.addItems(["爬取", "管理", "定时任务", "导入", "设置", "项目介绍"])
         self.nav_list.setFixedWidth(100)
         self.nav_list.currentRowChanged.connect(self.switch_page)
 
@@ -94,11 +104,13 @@ class MainWindow(QMainWindow):
         self.task_page = PageTask(main_window=self)
         self.task_page.tasks_changed.connect(self.manage_page.refresh_schedule_marks)
         self.import_page = PageImport(main_window=self)
+        self.settings_page = PageSettings(main_window=self, settings=self.settings)
         self.about_page = PageFuture()
         self.stacked_widget.addWidget(self.crawl_page)
         self.stacked_widget.addWidget(self.manage_page)
         self.stacked_widget.addWidget(self.task_page)
         self.stacked_widget.addWidget(self.import_page)
+        self.stacked_widget.addWidget(self.settings_page)
         self.stacked_widget.addWidget(self.about_page)
         self.middle_layout.addWidget(self.stacked_widget)
 
@@ -164,6 +176,7 @@ class MainWindow(QMainWindow):
 
         self.nav_list.setCurrentRow(self.PAGE_CRAWL)
         global_logger.info("主窗口初始化完成")
+        QTimer.singleShot(1500, self.settings_page.auto_check_update)
 
     def _init_tray(self) -> None:
         if not QSystemTrayIcon.isSystemTrayAvailable():
@@ -185,6 +198,10 @@ class MainWindow(QMainWindow):
         check_action = QAction("检查到期任务", self)
         check_action.triggered.connect(self._tray_check_due)
         menu.addAction(check_action)
+
+        settings_action = QAction("设置...", self)
+        settings_action.triggered.connect(self.open_settings_page)
+        menu.addAction(settings_action)
 
         menu.addSeparator()
         quit_action = QAction("退出", self)
@@ -216,6 +233,11 @@ class MainWindow(QMainWindow):
         self.show_normal()
         self.nav_list.setCurrentRow(self.PAGE_TASKS)
 
+    def open_settings_page(self) -> None:
+        self.show_normal()
+        self.nav_list.setCurrentRow(self.PAGE_SETTINGS)
+        self.settings_page.refresh()
+
     def notify_tray(self, title: str, message: str) -> None:
         if self.tray_icon is not None:
             self.tray_icon.showMessage(
@@ -233,54 +255,76 @@ class MainWindow(QMainWindow):
                 return True
         return False
 
-    def request_quit(self) -> None:
-        if self.any_task_running():
-            self.show_normal()
-            QMessageBox.information(
-                self,
-                "任务执行中",
-                "当前有任务正在执行，请等待完成后再退出程序。",
+    def _show_task_running_message(self) -> None:
+        QMessageBox.information(
+            self,
+            "任务执行中",
+            "当前有任务正在执行，请等待完成后再退出程序。",
+        )
+
+    def _minimize_to_tray(self) -> None:
+        self.hide()
+        if not self._tray_hint_shown:
+            self._tray_hint_shown = True
+            self.notify_tray(
+                "TiebaShelf 已最小化到托盘",
+                "定时任务在程序运行期间会继续检查。右键托盘图标可退出程序。",
             )
+
+    def _ask_close_action(self, task_running: bool) -> str | None:
+        box = QMessageBox(self)
+        box.setWindowTitle("关闭 TiebaShelf")
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setText("关闭窗口时要如何处理？")
+        if task_running:
+            box.setInformativeText(
+                "当前有任务正在执行，暂时不能退出；可以先最小化到托盘，任务会在后台继续运行。"
+            )
+        else:
+            box.setInformativeText(
+                "选择“最小化到托盘”后程序会继续在后台运行，定时任务仍会按计划检查。"
+            )
+
+        minimize_btn = box.addButton("最小化到托盘", QMessageBox.ButtonRole.AcceptRole)
+        quit_btn = box.addButton("直接退出", QMessageBox.ButtonRole.DestructiveRole)
+        cancel_btn = box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
+        if task_running:
+            quit_btn.setEnabled(False)
+        box.setDefaultButton(cancel_btn)
+        box.setEscapeButton(cancel_btn)
+
+        remember = QCheckBox("记住我的选择（可在「设置」中修改）")
+        remember.setStyleSheet(
+            "QCheckBox { color: #343a40; spacing: 8px; }"
+            "QCheckBox::indicator { width: 17px; height: 17px; }"
+        )
+        box.setCheckBox(remember)
+
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is minimize_btn:
+            selected = "minimize_to_tray"
+        elif clicked is quit_btn and quit_btn.isEnabled():
+            selected = "quit"
+        else:
+            return None
+
+        if remember.isChecked():
+            try:
+                self.settings.set("close_action", selected)
+            except Exception as e:
+                global_logger.warning(f"保存关闭行为设置失败: {e}")
+        return selected
+
+    def _cleanup_before_exit(self) -> None:
+        if self._cleaned_up:
             return
-        self._really_quit = True
-        self.close()
-        app = QApplication.instance()
-        if app is not None:
-            app.quit()
-
-    def switch_page(self, index):
-        self.stacked_widget.setCurrentIndex(index)
-
-    def _refresh_manage_page(self):
-        manage_page = self.manage_page
-        if manage_page:
-            manage_page.load_posts()
-
-    def closeEvent(self, event):
-        if not self._really_quit:
-            if self.any_task_running():
-                event.ignore()
-                self.show_normal()
-                QMessageBox.information(
-                    self,
-                    "任务执行中",
-                    "当前有任务正在执行，请等待完成后再退出程序。",
-                )
-                return
-            if self.tray_icon is not None:
-                # 普通关闭只隐藏到托盘，只有托盘「退出」才真正结束程序
-                event.ignore()
-                self.hide()
-                if not self._tray_hint_shown:
-                    self._tray_hint_shown = True
-                    self.notify_tray(
-                        "TiebaShelf 已最小化到托盘",
-                        "定时任务在程序运行期间会继续检查。右键托盘图标可退出程序。",
-                    )
-                return
-            self._really_quit = True
+        self._cleaned_up = True
 
         remove_ui_handler(self.ui_log_handler)
+
+        if hasattr(self, "settings_page"):
+            self.settings_page.shutdown()
 
         if hasattr(self, "task_page"):
             self.task_page.shutdown()
@@ -301,7 +345,73 @@ class MainWindow(QMainWindow):
             self.tray_icon.hide()
 
         cleanup_stale_temp_html()
-        super().closeEvent(event)
+
+    def request_quit(self) -> None:
+        if self.any_task_running():
+            self.show_normal()
+            self._show_task_running_message()
+            return
+        self._really_quit = True
+        self.close()
+        self._cleanup_before_exit()
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()
+
+    def switch_page(self, index):
+        self.stacked_widget.setCurrentIndex(index)
+        if index == self.PAGE_SETTINGS and hasattr(self, "settings_page"):
+            self.settings_page.refresh()
+
+    def _refresh_manage_page(self):
+        manage_page = self.manage_page
+        if manage_page:
+            manage_page.load_posts()
+
+    def closeEvent(self, event):
+        if self._really_quit:
+            self._cleanup_before_exit()
+            super().closeEvent(event)
+            return
+
+        if self.tray_icon is None:
+            if self.any_task_running():
+                event.ignore()
+                self.show_normal()
+                self._show_task_running_message()
+                return
+            self._really_quit = True
+            self._cleanup_before_exit()
+            super().closeEvent(event)
+            return
+
+        action = self.settings.get("close_action", "ask")
+        if action not in ("ask", "minimize_to_tray", "quit"):
+            action = "ask"
+
+        if action == "ask":
+            action = self._ask_close_action(task_running=self.any_task_running())
+
+        if action == "minimize_to_tray":
+            event.ignore()
+            self._minimize_to_tray()
+            return
+
+        if action == "quit":
+            if self.any_task_running():
+                event.ignore()
+                self.show_normal()
+                self._show_task_running_message()
+                return
+            self._really_quit = True
+            self._cleanup_before_exit()
+            super().closeEvent(event)
+            app = QApplication.instance()
+            if app is not None:
+                app.quit()
+            return
+
+        event.ignore()
 
     def clear_log(self):
         self.log_area.clear()
@@ -312,6 +422,7 @@ class MainWindow(QMainWindow):
 # === 启动应用 ===
 
 def main():
+    register_windows_notification_identity()
     shared_mem = QSharedMemory("TiebaShelf_SingleInstance")
     if not shared_mem.create(1):
         QMessageBox.critical(
@@ -321,6 +432,9 @@ def main():
         )
         sys.exit(1)
     app = QApplication(sys.argv)
+    app.setApplicationName(APP_DISPLAY_NAME)
+    app.setApplicationDisplayName(APP_DISPLAY_NAME)
+    app.setOrganizationName("XiaTianWu")
     if QSystemTrayIcon.isSystemTrayAvailable():
         app.setQuitOnLastWindowClosed(False)
     window = MainWindow(app)

@@ -20,6 +20,7 @@ from tiebashelf.spider.utils import (
     post_subdir_name,
     timestamp_to_datetime,
 )
+from tiebashelf.utils import atomic_write_json
 
 _MD_ESCAPE_CHARS = r'\<>`*_{}[]()#+-.!~&'
 _MD_ESCAPE_RE = re.compile(r'([' + re.escape(_MD_ESCAPE_CHARS) + r'])')
@@ -385,8 +386,7 @@ class TiebaShelf:
         )
         filepath = POSTS_DIR / filename
 
-        with open(filepath, 'w', encoding='utf-8') as f:
-            json.dump(post_data, f, ensure_ascii=False, indent=2)
+        atomic_write_json(filepath, post_data)
 
         logger.info(f"帖子数据已保存：「{post_data['title']}」")
 

@@ -8,6 +8,7 @@ from tiebashelf.logger import logger
 from tiebashelf.markdown_builder import convert_post_json_to_markdown
 from tiebashelf.spider.index_manage import IndexManager
 from tiebashelf.spider.type_models import PostData
+from tiebashelf.utils import atomic_copy_file, atomic_write_json
 
 
 def preview_export(export_dir: str | Path) -> dict | None:
@@ -158,8 +159,7 @@ def import_selected(
                         (f['floor_number'] for f in merged_floors), default=0
                     )
 
-                    with open(dst_json, 'w', encoding='utf-8') as f:
-                        json.dump(local_data, f, ensure_ascii=False, indent=2)
+                    atomic_write_json(dst_json, local_data)
                         
                     # 从合并后的 JSON 重新生成 MD
                     if dst_json.exists():
@@ -167,7 +167,7 @@ def import_selected(
             else:
                 # === 新帖模式 ===
                 if src_json.exists():
-                    shutil.copy2(src_json, dst_json)
+                    atomic_copy_file(src_json, dst_json)
 
                 md_filename = Path(post_entry['markdown']).name
                 src_md = export_dir / "markdowns" / md_filename

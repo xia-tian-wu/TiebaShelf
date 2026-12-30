@@ -38,6 +38,7 @@ from tiebashelf.config import IMAGES_DIR, MARKDOWN_DIR, PACKAGE_DIR, PATCHES_DIR
 from tiebashelf.logger import logger
 from tiebashelf.markdown_builder import IMAGE_TAG_RE, PATCH_TAG_RE, _render_markdown_from_post_data
 from tiebashelf.spider.utils import post_subdir_name
+from tiebashelf.utils import atomic_write_json
 
 
 class JsonEditorWindow(QMainWindow):
@@ -477,8 +478,7 @@ class JsonEditorWindow(QMainWindow):
         }
 
         try:
-            with open(self.patch_path, 'w', encoding='utf-8') as f:
-                json.dump(self.patch_data, f, ensure_ascii=False, indent=2)
+            atomic_write_json(self.patch_path, self.patch_data)
             logger.info(f"补丁文件已保存，同步更新: {self.patch_path.parent.name}/patch.json")
 
             self._rebuild_markdown()

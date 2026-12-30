@@ -13,6 +13,7 @@ from tiebashelf.spider.utils import (
     json_to_md_path,
     post_subdir_name,
 )
+from tiebashelf.utils import atomic_copy_file, atomic_write_json
 
 
 class IndexManager:
@@ -30,8 +31,7 @@ class IndexManager:
         """
         self.data_dir.mkdir(parents=True, exist_ok=True)
         if not self.index_file.exists():
-            with open(self.index_file, 'w', encoding='utf-8') as f:
-                json.dump({}, f, ensure_ascii=False, indent=2)
+            atomic_write_json(self.index_file, {})
             logger.info("创建新的索引文件")
 
             
@@ -80,10 +80,9 @@ class IndexManager:
 
             if self.index_file.exists():
                 backup_file = self.index_file.with_suffix('.json.bak')
-                shutil.copy2(self.index_file, backup_file)
+                atomic_copy_file(self.index_file, backup_file)
 
-            with open(self.index_file, 'w', encoding='utf-8') as f:
-                json.dump(to_write, f, ensure_ascii=False, indent=2)
+            atomic_write_json(self.index_file, to_write)
         except Exception as e:
             logger.warning(f"保存索引失败: {e}")
             

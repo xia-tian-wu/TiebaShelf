@@ -27,6 +27,9 @@ MARKDOWN_DIR = DATA_DIR / "markdowns"
 PATCHES_DIR = DATA_DIR / "patches"
 
 PACKAGE_DIR = Path(__file__).parent
+SETTINGS_PATH = DATA_DIR / "settings.json"
+
+APP_VERSION = "2.8"
 
 # 创建目录，在 exe 同目录下
 for directory in [DATA_DIR, POSTS_DIR, IMAGES_DIR, MARKDOWN_DIR, PATCHES_DIR]:
