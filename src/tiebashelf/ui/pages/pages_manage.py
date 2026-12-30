@@ -1,4 +1,3 @@
-import asyncio
 import os
 import webbrowser
 from pathlib import Path
@@ -589,10 +588,9 @@ class TagEditDialog(QDialog):
 
 
 class PageManage(QWidget):
-    def __init__(self, spider_instance=None, main_window=None):
+    def __init__(self, main_window=None):
         super().__init__()
         self.main_window = main_window
-        self.spider = spider_instance
         self.worker_thread = None      # 统一管理工作线程，避免多线程混乱
         self.worker = None             # 统一管理工作实例
         self.items = {}  # post_key -> ManageItemWidget
@@ -1308,8 +1306,6 @@ class PageManage(QWidget):
     def start_async_task(self, update_urls=None, recrawl_urls=None, post_keys=None, task_type="update"):
         """启动异步任务"""
 
-        # 关键：设置新的事件循环，确保线程安全
-        asyncio.set_event_loop(asyncio.new_event_loop())
         self.cleanup_worker()
 
         update_urls = update_urls or []
@@ -1338,13 +1334,11 @@ class PageManage(QWidget):
         
         # 启动任务并更新状态
         self.worker_thread.start()
-        total = len(update_urls or []) + len(recrawl_urls or [])
 
         # 字典映射：task_type → (任务名, 对应数值)
         task_map = {
-            "update": ("增量更新", len(update_urls or [])),
-            "recrawl": ("重新爬取", len(recrawl_urls or []))
-
+            "update": ("增量更新", len(update_urls)),
+            "recrawl": ("重新爬取", len(recrawl_urls)),
         }
         # 取对应值（默认值防止未知task_type报错）
         task_name, show_count = task_map.get(task_type, ("未知任务", 0))
@@ -1357,16 +1351,15 @@ class PageManage(QWidget):
         self.enable_all_controls()
 
         # 统计结果
-        success_count = sum(1 for r in results if r['status'] in ['success', 'updated'])
+        success_count = sum(1 for r in results if r['status'] in ['success', 'no_update'])
         error_count = sum(1 for r in results if r['status'] == 'error')
-        skip_count = len(results) - success_count - error_count
 
         # 更新UI+提示
-        self.status_label.setText(f"完成！成功: {success_count}, 失败: {error_count}, 跳过: {skip_count}")
+        self.status_label.setText(f"完成！成功: {success_count}, 失败: {error_count}")
         
         QMessageBox.information(
             self, "完成",
-            f"处理完成！\n成功: {success_count}\n失败: {error_count}\n跳过: {skip_count}"
+            f"处理完成！\n成功: {success_count}\n失败: {error_count}"
         )
         self.cleanup_after_task()
 

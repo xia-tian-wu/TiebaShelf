@@ -1,4 +1,5 @@
-"""定时任务执行器（纯 Python，不依赖 Qt）。
+"""
+定时任务执行器（纯 Python，不依赖 Qt）。
 
 GUI、CLI 与未来的系统计划任务都调用这里，通过普通回调报告进度。
 """
@@ -18,6 +19,26 @@ ProgressCallback = Callable[[dict[str, Any]], None]
 
 def _now_str() -> str:
     return datetime.now().strftime(DATETIME_FMT)
+
+
+def build_failed_result(task: dict[str, Any], error: str) -> dict[str, Any]:
+    """构造任务整体异常时的失败结果，供运行记录统一保存。"""
+    stamp = _now_str()
+    total = len(task.get("post_keys") or [])
+    return {
+        "task_id": task.get("id"),
+        "task_name": task.get("name", ""),
+        "action": task.get("action", "update"),
+        "started_at": stamp,
+        "finished_at": stamp,
+        "status": "failed",
+        "total": total,
+        "success": 0,
+        "no_update": 0,
+        "failed": total,
+        "items": [],
+        "error": error,
+    }
 
 
 class TaskRunner:
@@ -49,6 +70,7 @@ class TaskRunner:
             except Exception as e:
                 logger.warning(f"任务进度回调失败: {e}")
 
+        # 初始化任务元信息并通知开始
         total = len(post_keys)
         emit({
             "type": "task_start",
@@ -63,19 +85,20 @@ class TaskRunner:
         targets: list[tuple[str, str]] = []
         done_count = 0
 
+        # 读取本地索引，用于区分可更新帖子和缺失帖子
         try:
             index, _ = IndexManager().load_index()
         except Exception as e:
             logger.error(f"读取索引失败: {e}")
             index = {}
 
-        # 先把本地不存在的帖子标记为跳过，并立即上报进度
+        # 本地不存在的帖子直接记为失败，并立即上报进度
         for key in post_keys:
             post_info = index.get(key)
             if not post_info or not post_info.get("url"):
                 item = {
                     "post_key": key,
-                    "status": "skipped",
+                    "status": "error",
                     "error": "帖子不在本地存档中",
                 }
                 items_by_key[key] = item
@@ -93,6 +116,7 @@ class TaskRunner:
             else:
                 targets.append((key, post_info["url"]))
 
+        # 调用现有爬虫批量更新已存在于本地索引的帖子
         if targets:
             url_to_keys: dict[str, list[str]] = {}
             for key, url in targets:
@@ -156,17 +180,17 @@ class TaskRunner:
             if key not in items_by_key:
                 items_by_key[key] = {
                     "post_key": key,
-                    "status": "skipped",
+                    "status": "error",
                     "error": "未执行",
                 }
 
+        # 汇总每个帖子的结果并计算任务整体状态
         items = [items_by_key[key] for key in post_keys]
         success = sum(1 for item in items if item["status"] == "success")
         no_update = sum(1 for item in items if item["status"] == "no_update")
         failed = sum(1 for item in items if item["status"] == "error")
-        skipped = sum(1 for item in items if item["status"] == "skipped")
 
-        if failed == 0 and skipped == 0:
+        if failed == 0:
             if success > 0:
                 overall = "success"
             elif no_update > 0:
@@ -189,9 +213,10 @@ class TaskRunner:
             "success": success,
             "no_update": no_update,
             "failed": failed,
-            "skipped": skipped,
             "items": items,
         }
+
+        # 上报完成事件并写入日志
         emit({
             "type": "task_finished",
             "task_id": task_id,
@@ -200,7 +225,7 @@ class TaskRunner:
         })
         logger.info(
             f"定时任务「{task_name}」执行完成：状态={overall}，"
-            f"成功 {success}，无更新 {no_update}，失败 {failed}，跳过 {skipped}"
+            f"成功 {success}，无更新 {no_update}，失败 {failed}"
         )
         return result
 
@@ -211,10 +236,21 @@ def run_task_and_record(
     on_event: ProgressCallback | None = None,
     spider_factory: Callable[[], TiebaShelf] | None = None,
 ) -> dict[str, Any]:
-    """按任务 ID 执行任务并把最近一次运行结果写回 tasks.json。"""
+    """按任务 ID 执行任务并把最近一次运行结果（含整体异常）写回 tasks.json。"""
     task = task_manager.find_task(task_id)
     if task is None:
         raise ValueError(f"任务不存在: {task_id}")
-    result = TaskRunner(spider_factory=spider_factory).run(task, on_event=on_event)
-    task_manager.record_run(task_id, result)
+    try:
+        result = TaskRunner(spider_factory=spider_factory).run(task, on_event=on_event)
+    except Exception as exc:
+        # 记录一次失败运行，避免到期检查反复触发同一个异常任务
+        try:
+            task_manager.record_run(task_id, build_failed_result(task, str(exc)))
+        except Exception as record_error:
+            logger.error(f"记录定时任务失败状态时出错: {record_error}")
+        raise
+    try:
+        task_manager.record_run(task_id, result)
+    except Exception as e:
+        logger.error(f"保存定时任务运行结果失败: {e}")
     return result

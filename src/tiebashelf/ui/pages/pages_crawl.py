@@ -1,4 +1,3 @@
-import asyncio
 import re
 
 from PySide6.QtCore import QThread, QTimer
@@ -24,10 +23,9 @@ from tiebashelf.ui.pages.widgets.toggle_switch import ToggleSwitch
 class PageCrawl(QWidget):
     """爬取功能页面，提供帖子 URL 批量输入、校验、去重和异步爬取"""
 
-    def __init__(self, spider_instance=None, main_window=None):
+    def __init__(self, main_window=None):
         super().__init__()
         self.main_window = main_window
-        self.spider = spider_instance  # 爬虫实例，外部传入
         self.worker_thread = None      # 统一管理工作线程，避免多线程混乱
         self.worker = None             # 统一管理工作实例
         self.index_manager = IndexManager()
@@ -232,7 +230,6 @@ class PageCrawl(QWidget):
             if self.main_window and self.main_window.any_task_running(exclude=self):
                 QMessageBox.information(self, "其他任务执行中", "当前有其他任务正在执行，请等待完成后再操作。")
                 return
-            asyncio.set_event_loop(asyncio.new_event_loop())
             self._cleanup_done = False  # 重置清理标志
             
             # 先清理旧的（如果有）
@@ -284,16 +281,15 @@ class PageCrawl(QWidget):
         self.url_input.setReadOnly(False)
 
         # 2. 统计结果
-        success_count = sum(1 for r in results if r['status'] in ['success', 'updated'])
+        success_count = sum(1 for r in results if r['status'] in ['success', 'no_update'])
         error_count = sum(1 for r in results if r['status'] == 'error')
-        skip_count = len(results) - success_count - error_count
-        self.status_label.setText(f"完成！成功：{success_count}, 失败：{error_count}, 跳过：{skip_count}")
+        self.status_label.setText(f"完成！成功：{success_count}, 失败：{error_count}")
 
         # 3. 延迟清理和显示对话框
         # 使用 QTimer 确保在事件循环的下一次迭代中执行，避免线程清理冲突
-        QTimer.singleShot(0, lambda: self._finish_and_show_dialog(success_count, error_count, skip_count))
+        QTimer.singleShot(0, lambda: self._finish_and_show_dialog(success_count, error_count))
 
-    def _finish_and_show_dialog(self, success_count, error_count, skip_count):
+    def _finish_and_show_dialog(self, success_count, error_count):
         """完成清理并显示对话框"""
         if self._cleanup_done:
             return
@@ -313,7 +309,7 @@ class PageCrawl(QWidget):
         # 显示对话框
         QMessageBox.information(
             self, "完成",
-            f"批量处理完成！\n成功：{success_count}\n失败：{error_count}\n跳过：{skip_count}"
+            f"批量处理完成！\n成功：{success_count}\n失败：{error_count}"
         )
 
     def on_crawl_error(self, error_msg):
@@ -355,10 +351,6 @@ class PageCrawl(QWidget):
             self.worker_thread.deleteLater()
         self.worker_thread = None
         self.worker = None
-
-    def on_crawl_progress(self, message):
-        """进度更新回调"""
-        self.status_label.setText(message)
 
     # === 基础 UI 功能 ===
     def clear_input(self):

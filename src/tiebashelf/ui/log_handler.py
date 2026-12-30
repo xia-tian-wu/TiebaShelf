@@ -1,5 +1,5 @@
-# ui/log_handler.py
-"""GUI 专用的日志显示处理器。
+"""
+GUI 专用的日志显示处理器。
 
 核心业务模块只从 tiebashelf.logger 导入普通 logger，不反向依赖这里的 Qt 代码。
 """

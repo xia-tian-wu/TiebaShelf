@@ -1,4 +1,6 @@
-"""定时任务页面：任务管理、引导说明与 GUI 运行期间的到期检查。"""
+"""
+定时任务页面：任务管理、引导说明与 GUI 运行期间的到期检查。
+"""
 from __future__ import annotations
 
 from datetime import datetime
@@ -33,7 +35,6 @@ from tiebashelf.task_manager import (
     WEEKDAY_NAMES,
     TaskManager,
     describe_schedule,
-    format_datetime,
     next_run_time,
     normalize_schedule,
 )
@@ -269,19 +270,18 @@ class TaskItemWidget(QWidget):
                 f"上次执行：{started} · {status} · 成功 {last_run.get('success', 0)}"
                 f" / 无更新 {last_run.get('no_update', 0)}"
                 f" / 失败 {last_run.get('failed', 0)}"
-                f" / 跳过 {last_run.get('skipped', 0)}"
             )
             errors = [
                 f"{item.get('post_key', '')}: {item.get('error', '')}"
                 for item in last_run.get("items", [])
-                if item.get("status") in ("error", "skipped")
+                if item.get("status") == "error"
             ]
         else:
             last_text = "尚未执行过"
             errors = []
         self.last_run_label.setText(last_text)
         self.last_run_label.setToolTip(
-            "失败/跳过详情：\n" + "\n".join(errors[:10]) if errors else ""
+            "失败详情：\n" + "\n".join(errors[:10]) if errors else ""
         )
 
     def update_task(self, task: dict, next_run: datetime | None, running: bool = False) -> None:
@@ -525,7 +525,7 @@ class TaskEditDialog(QDialog):
         for key in sorted(checked_keys - existing_keys):
             add_row(
                 key,
-                "本地存档中未找到，执行时会跳过",
+                "本地存档中未找到，执行时会失败",
                 f"[{key}]",
                 checked=True,
                 missing=True,
@@ -1029,8 +1029,6 @@ class PageTask(QWidget):
                 status_text = "无更新"
             elif status == "error":
                 status_text = f"失败：{event.get('error', '未知错误')}"
-            elif status == "skipped":
-                status_text = f"跳过：{event.get('error', '')}"
             else:
                 status_text = str(status)
             self.status_label.setText(f"正在执行「{self.current_task_name}」...")
@@ -1062,13 +1060,12 @@ class PageTask(QWidget):
             f"任务「{task_name}」执行完成：成功 {result.get('success', 0)}"
             f" · 无更新 {result.get('no_update', 0)}"
             f" · 失败 {result.get('failed', 0)}"
-            f" · 跳过 {result.get('skipped', 0)}"
         )
         self.status_label.setText(summary)
         failed_items = [
             f"{item.get('post_key', '')}：{item.get('error', '')}"
             for item in result.get("items", [])
-            if item.get("status") in ("error", "skipped")
+            if item.get("status") == "error"
         ]
         if failed_items:
             self.detail_label.setText("问题项：" + "；".join(failed_items[:3]))
@@ -1122,7 +1119,7 @@ class PageTask(QWidget):
             "<p><b>运行说明：</b>当前版本在 TiebaShelf 运行时每 30 秒检查一次到期任务，"
             "最小化到系统托盘后仍会继续检查；按天/按周任务如果启动时发现已过计划时间，会补跑一次。"
             "程序完全退出后的定时执行将在后续接入系统计划任务后支持。</p>"
-            "<p><b>结果查看：</b>任务卡片会显示上次执行时间与成功 / 无更新 / 失败 / 跳过数量；"
+            "<p><b>结果查看：</b>任务卡片会显示上次执行时间与成功 / 无更新 / 失败数量；"
             "把鼠标停在上次执行结果上可以查看失败项详情。执行日志也会出现在右侧操作日志中。</p>",
         )
 

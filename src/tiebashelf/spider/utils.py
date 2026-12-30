@@ -5,6 +5,8 @@ from pathlib import Path
 
 from fake_useragent import UserAgent
 
+from tiebashelf.config import MARKDOWN_DIR
+
 
 def normalize_url(url: str, see_lz: bool) -> str | None:
     """
@@ -145,7 +147,7 @@ def json_to_md_path(json_flie_path: str | Path) -> Path:
     """
     json_path = Path(json_flie_path)
     md_path_obj = json_path.with_suffix(".md") 
-    return Path("data") / "markdowns" / md_path_obj.name
+    return MARKDOWN_DIR / md_path_obj.name
 
 def timestamp_to_datetime(timestamp: int, format_str: str = "%Y-%m-%d %H:%M") -> str:
     """

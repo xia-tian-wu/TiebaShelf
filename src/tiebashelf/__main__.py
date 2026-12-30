@@ -23,7 +23,6 @@ from PySide6.QtWidgets import (
 
 from tiebashelf.config import PACKAGE_DIR
 from tiebashelf.logger import logger as global_logger
-from tiebashelf.spider.re_spider import TiebaShelf
 from tiebashelf.ui.log_handler import add_ui_handler, remove_ui_handler
 from tiebashelf.ui.pages.introduction_page import PageFuture
 from tiebashelf.ui.pages.pages_crawl import PageCrawl
@@ -86,8 +85,6 @@ class MainWindow(QMainWindow):
             status_label=self.global_status_label,
             progress_bar=self.global_progress_bar
         )
-
-        self.spider = TiebaShelf()
 
         self.middle_container = QWidget()
         self.middle_layout = QVBoxLayout(self.middle_container)
@@ -310,9 +307,6 @@ class MainWindow(QMainWindow):
         self.log_area.clear()
         self.log_area.append("日志已清空，等待新任务执行...")
         global_logger.info("日志面板已清空")
-
-    def log(self, msg: str):
-        self.log_area.append(msg)
 
 
 # === 启动应用 ===

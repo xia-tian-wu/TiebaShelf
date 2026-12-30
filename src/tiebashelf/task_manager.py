@@ -1,4 +1,6 @@
-"""定时任务定义管理与调度时间计算（纯标准库，不依赖 Qt）。"""
+"""
+定时任务定义管理与调度时间计算（纯标准库，不依赖 Qt）。
+"""
 from __future__ import annotations
 
 import copy
@@ -13,10 +15,12 @@ from tiebashelf.config import DATA_DIR
 from tiebashelf.logger import logger
 
 TASKS_VERSION = 1
+
 VALID_ACTIONS = ("update",)
 ACTION_LABELS = {
     "update": "增量更新",
 }
+
 SCHEDULE_TYPE_LABELS = {
     "hourly": "按小时",
     "daily": "按天",
@@ -58,6 +62,7 @@ def parse_time_str(value: str) -> time:
     parts = str(value).strip().split(":")
     if len(parts) != 2:
         raise ValueError("时间格式必须为 HH:MM")
+
     hour, minute = int(parts[0]), int(parts[1])
     if not (0 <= hour <= 23 and 0 <= minute <= 59):
         raise ValueError("时间超出范围")
@@ -76,6 +81,8 @@ def normalize_schedule(schedule: dict[str, Any]) -> dict[str, Any]:
     schedule_type = schedule.get("type")
     if schedule_type not in SCHEDULE_TYPE_LABELS:
         raise ValueError("不支持的周期类型")
+
+    # 按小时任务只保存间隔
     if schedule_type == "hourly":
         try:
             interval_minutes = int(schedule.get("interval_minutes", 60))
@@ -84,6 +91,8 @@ def normalize_schedule(schedule: dict[str, Any]) -> dict[str, Any]:
         if not 30 <= interval_minutes <= 1440 or interval_minutes % 30 != 0:
             raise ValueError("按小时间隔必须为 30 分钟的整数倍，且在 30 分钟到 24 小时之间")
         return {"type": "hourly", "interval_minutes": interval_minutes}
+
+    # 按天 / 按周任务还需要固定的时间和星期
     time_str = format_time_str(schedule.get("time", ""))
     if schedule_type == "daily":
         return {"type": "daily", "time": time_str}
@@ -135,6 +144,7 @@ def atomic_write_json(path: Path, data: Any) -> None:
         suffix=".tmp",
         dir=str(path.parent),
     )
+
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
@@ -208,6 +218,8 @@ def next_run_time(task: dict[str, Any], now: datetime | None = None) -> datetime
         return None
     now = (now or now_local()).replace(microsecond=0)
     schedule = task.get("schedule") or {}
+
+    # 按小时：从调度基准时间按固定间隔向后推算
     if schedule.get("type") == "hourly":
         baseline = _task_baseline(task)
         interval = _hourly_interval(task)
@@ -217,6 +229,8 @@ def next_run_time(task: dict[str, Any], now: datetime | None = None) -> datetime
             return baseline + interval
         steps = (now - baseline) // interval + 1
         return baseline + interval * steps
+
+    # 按天 / 按周：查找严格晚于当前时间的下一个计划点
     for days_ahead in range(0, 8):
         candidate = _scheduled_dt(task, now.date() + timedelta(days=days_ahead))
         if candidate is not None and candidate > now:
@@ -231,11 +245,15 @@ def is_task_due(task: dict[str, Any], now: datetime | None = None) -> bool:
     now = (now or now_local()).replace(microsecond=0)
     schedule = task.get("schedule") or {}
     baseline = _task_baseline(task)
+
+    # 按小时：距基准时间已满一个间隔即到期
     if schedule.get("type") == "hourly":
         interval = _hourly_interval(task)
         if baseline is None or interval is None:
             return False
         return baseline + interval <= now
+
+    # 按天 / 按周：最近计划点晚于基准时间即到期
     previous = previous_scheduled_time(task, now)
     if previous is None:
         return False
@@ -257,6 +275,8 @@ class TaskManager:
     def _load(self) -> list[dict[str, Any]]:
         if not self.path.exists():
             return []
+
+        # 读取并解析 JSON，损坏时按空列表处理
         try:
             with open(self.path, "r", encoding="utf-8") as f:
                 raw = json.load(f)
@@ -265,6 +285,7 @@ class TaskManager:
             logger.warning(f"读取定时任务配置失败: {e}")
             return []
 
+        # 逐条规范化任务记录，无效条目跳过
         tasks: list[dict[str, Any]] = []
         for item in raw_tasks:
             if not isinstance(item, dict):
@@ -276,6 +297,7 @@ class TaskManager:
                     # 兼容旧版 "recrawl" 或未知动作，统一按增量更新处理
                     action = "update"
                 schedule = normalize_schedule(item.get("schedule") or {})
+
                 task = {
                     "id": task_id,
                     "name": str(item.get("name", "")).strip() or f"任务 {task_id}",
@@ -293,6 +315,7 @@ class TaskManager:
                 logger.warning(f"忽略无效的定时任务记录: {e}")
                 continue
             tasks.append(task)
+
         return sorted(tasks, key=lambda t: t["id"])
 
     def _save(self) -> None:
@@ -319,6 +342,7 @@ class TaskManager:
         schedule: dict[str, Any],
         enabled: bool = True,
     ) -> dict[str, Any]:
+        # 校验名称唯一性和任务参数
         name = str(name).strip()
         if not name:
             raise ValueError("任务名称不能为空")
@@ -331,6 +355,8 @@ class TaskManager:
         if not keys:
             raise ValueError("至少需要选择一个帖子")
         normalized_schedule = normalize_schedule(schedule)
+
+        # 生成任务记录并写回 tasks.json
         stamp = format_datetime(now_local())
         task = {
             "id": self._next_id(),
@@ -364,6 +390,8 @@ class TaskManager:
         task = self._find_mutable(task_id)
         if task is None:
             raise ValueError("任务不存在")
+
+        # 名称不允许与其他任务重复
         if name is not None:
             name = str(name).strip()
             if not name:
@@ -376,6 +404,8 @@ class TaskManager:
             ):
                 raise ValueError("已存在同名任务，请换一个名称")
             task["name"] = name
+
+        # 操作与帖子列表
         if action is not None:
             if action not in VALID_ACTIONS:
                 raise ValueError("不支持的任务操作类型")
@@ -385,6 +415,8 @@ class TaskManager:
             if not keys:
                 raise ValueError("至少需要选择一个帖子")
             task["post_keys"] = keys
+
+        # 周期或启用状态变化时刷新对应的调度基准时间
         if schedule is not None:
             new_schedule = normalize_schedule(schedule)
             if new_schedule != task.get("schedule"):
@@ -396,6 +428,7 @@ class TaskManager:
             if new_enabled != bool(task.get("enabled", True)):
                 task["enabled_changed_at"] = format_datetime(now_local())
             task["enabled"] = new_enabled
+
         task["updated_at"] = format_datetime(now_local())
         self._save()
         logger.info(f"已更新定时任务「{task['name']}」（id={task['id']}）")
@@ -441,7 +474,8 @@ class TaskManager:
         post_keys: Iterable[str],
         valid_post_keys: Iterable[str] | None = None,
     ) -> dict[str, list[dict[str, Any]]]:
-        """从所有定时任务中移除以删除帖子对应的 post_key。
+        """
+        从所有定时任务中移除以删除帖子对应的 post_key。
 
         如果提供 valid_post_keys，还会清理任务中已不在本地存档的 post_key；
         任务没有剩余 post_key 时自动删除该任务。
@@ -459,15 +493,19 @@ class TaskManager:
         stamp = format_datetime(now_local())
         changed = False
 
+        # 逐个扫描受影响任务，未命中的任务保持原样
         for task in self._tasks:
             old_keys = task.get("post_keys") or []
             if not target.intersection(old_keys):
                 remaining_tasks.append(task)
                 continue
+
             new_keys = [k for k in old_keys if k not in target]
             if valid is not None:
                 new_keys = [k for k in new_keys if k in valid]
             removed = [k for k in old_keys if k not in new_keys]
+
+            # 已无剩余帖子时自动删除任务
             if not new_keys:
                 deleted.append({
                     "id": task["id"],
@@ -479,6 +517,8 @@ class TaskManager:
                 )
                 changed = True
                 continue
+
+            # 仍有剩余帖子时更新任务
             task["post_keys"] = new_keys
             task["updated_at"] = stamp
             updated.append({
@@ -509,9 +549,6 @@ class TaskManager:
         due = [task for task in self._tasks if is_task_due(task, current)]
         due.sort(key=lambda t: previous_scheduled_time(t, current) or current)
         return copy.deepcopy(due)
-
-    def next_run_time(self, task: dict[str, Any], now: datetime | None = None) -> datetime | None:
-        return next_run_time(task, now)
 
     def _find_mutable(self, task_id: int) -> dict[str, Any] | None:
         for task in self._tasks:
