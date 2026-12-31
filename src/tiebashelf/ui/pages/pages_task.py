@@ -1044,6 +1044,8 @@ class PageTask(QWidget):
         settings = getattr(self.main_window, "settings", None)
         if settings is None:
             return True
+        if not bool(settings.get("notifications_enabled", True)):
+            return False
         return bool(settings.get("notify_task_finished", True))
 
     def _cleanup_worker(self) -> None:

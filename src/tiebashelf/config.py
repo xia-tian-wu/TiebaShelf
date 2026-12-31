@@ -3,6 +3,13 @@ import sys
 from pathlib import Path
 
 
+def get_install_path() -> Path:
+    """获取程序安装根目录：打包后为 exe 所在目录，开发模式为项目根目录。"""
+    if getattr(sys, "frozen", False) or hasattr(sys, "_MEIPASS"):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent.parent
+
+
 def get_data_path() -> Path:
     """
     获取数据文件的绝对路径 (用于保存 json, logs, db 等)
@@ -29,7 +36,8 @@ def get_data_path() -> Path:
     return base_dir
 
 
-# 全局定义数据路径
+# 全局定义安装与数据路径
+INSTALL_DIR = get_install_path()
 BASE_PATH = get_data_path()
 DATA_DIR = BASE_PATH / 'data'
 POSTS_DIR = DATA_DIR / "posts"
@@ -40,7 +48,7 @@ PATCHES_DIR = DATA_DIR / "patches"
 PACKAGE_DIR = Path(__file__).parent
 SETTINGS_PATH = DATA_DIR / "settings.json"
 
-APP_VERSION = "2.8"
+APP_VERSION = "2.9"
 
 # 创建目录，在 exe 同目录下
 for directory in [DATA_DIR, POSTS_DIR, IMAGES_DIR, MARKDOWN_DIR, PATCHES_DIR]:

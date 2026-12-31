@@ -240,6 +240,8 @@ class MainWindow(QMainWindow):
         self.settings_page.refresh()
 
     def notify_tray(self, title: str, message: str) -> None:
+        if not bool(self.settings.get("notifications_enabled", True)):
+            return
         if self.tray_icon is not None:
             self.tray_icon.showMessage(
                 title,

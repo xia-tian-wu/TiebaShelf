@@ -85,6 +85,12 @@
             margin-bottom: 12px;
             font-weight: 600;
         }
+        .guide-card code {
+            font-family: 'Consolas', 'Courier New', monospace;
+            color: #2c3e50;
+            background-color: #e8eef5;
+            padding: 0 3px;
+        }
         /* 相关链接区域 */
         .links {
             background-color: #f5f7fa;  /* 淡蓝灰色背景 */
@@ -128,29 +134,35 @@
     <!-- 头部 -->
     <div class="header">
         <h1>TiebaShelf version</h1>
-        <div class="version">贴吧内容归档与管理工具</div>
+        <div class="version">贴吧内容归档与管理工具 · 图形界面 + 命令行</div>
     </div>
     
     <!-- 项目介绍 -->
     <div class="section">
         <h2>项目介绍</h2>
-        <p>这是一个由语言<b>Python</b>开发，依赖 <b>asyncio, aiotieba, PySide6</b> 的贴吧爬虫与帖子管理工具</p>
+        <p>这是一个由语言<b>Python</b>开发，依赖 <b>asyncio、aiotieba / rs_aiotieba、PySide6</b> 的贴吧爬虫与帖子管理工具</p>
         <p>开发的初心是为了及时存档自己喜欢的帖子，尤其是贴吧审核越收紧的当下</p>
         
         <div class="features">
             <div class="feature-item">
+                <b>双入口</b>：图形界面（GUI）与命令行 CLI 共用同一套核心逻辑和 <code>data/</code> 存档目录；GUI 适合日常浏览与管理，CLI 适合批量操作、脚本调用与自动化。
+            </div>
+            <div class="feature-item">
                 <b>核心价值</b>：提供稳定可靠的贴吧内容本地化存档方案，避免因帖子被删除、屏蔽等导致的信息丢失。
             </div>
             <div class="feature-item">
-                <b>设计理念</b>：在保证爬取效率与准确性的同时，提供简洁直观的用户界面，降低技术使用门槛。
+                <b>设计理念</b>：在保证爬取效率与准确性的同时，提供简洁直观的用户界面，并保留完整的命令行能力。
+            </div>
+            <div class="feature-item">
+                <b>数据安全</b>：索引与帖子数据采用原子写入，导入冲突需明确选择处理方式，删除等危险操作需要显式确认；GUI 与 CLI 全局互斥，避免同时修改存档。
             </div>
         </div>
     </div>
     
-    <!-- 操作指南 - 表格替代grid布局 -->
+    <!-- 操作指南 -->
     <div class="section">
         <h2>简要操作指南</h2>
-        <p>工具分为三个功能模块：<b>爬取</b>、<b>管理</b>与<b>导入</b>，分别对应内容的获取、本地帖子操作与数据迁移。</p>
+        <p>图形界面由左侧导航栏分为 <b>爬取</b>、<b>管理</b>、<b>定时任务</b>、<b>导入</b>、<b>设置</b> 与 <b>项目介绍</b> 六个页面，分别对应内容获取、本地帖子操作、自动更新、数据迁移与程序配置。</p>
         
         <div class="guide-cards">
             <div class="guide-card">
@@ -160,20 +172,32 @@
                     <li>输入目标帖子的完整链接，链接可通过<b>浏览器地址栏复制</b>或<b>鼠标右键菜单的复制链接功能</b>获得</li>
                     <li>根据需求勾选<b>只看楼主</b>选项，以过滤其他用户的回复</li>
                     <li>点击 <b>开始爬取</b> 按钮启动抓取进程</li>
-                    <li><b>测试URL</b>功能用于验证输入链接是否为有效的贴吧帖子地址</li>
+                    <li><b>测试URL</b> 功能用于验证输入链接是否为有效的贴吧帖子地址</li>
                     <li>右侧日志区域实时显示爬取状态、进度及可能的错误信息</li>
-                    <li>保存格式为<a href="https://markdown.com.cn/intro.html#markdown" target="_blank">Markdown</a>，最终结果不包含任贴吧表情和楼中楼回复</li>
+                    <li>保存格式为 <a href="https://markdown.com.cn/intro.html#markdown" target="_blank">Markdown</a>，同时保存帖子 JSON 与图片；最终结果不包含贴吧表情和楼中楼回复</li>
                 </ul>
             </div>
             <div class="guide-card">
                 <h3>管理模块</h3>
                 <ul>
                     <li>在左侧导航栏选择 <b>管理</b> 页面</li>
-                    <li>可对已存档的帖子执行三种核心操作：<b>增量爬取</b>（获取新回复）、<b>重新爬取</b>（覆盖更新）、<b>删除</b>（移除存档）</li>
-                    <li>在帖子条目上点击右键，可调出上下文菜单，提供<b>打开本地浏览</b>、<b>复制链接</b>、<b>修改内容</b>、<b>导出</b>、<b>浏览器打开原贴</b>、<b>打标签和顶置</b>等操作</li>
-                    <li><b>批量模式</b>下，可勾选多个帖子进行统一操作</li>
-                    <li>提供按模式、关键字和标签内容搜索帖子</li>
+                    <li>可对已存档的帖子执行三种核心操作：<b>增量爬取</b>（获取新回复）、<b>重新爬取</b>（覆盖更新）、<b>删除</b>（移除存档及关联图片、Markdown、补丁）</li>
+                    <li>在帖子条目上点击右键，可调出上下文菜单，提供<b>打开本地浏览</b>、<b>复制链接</b>、<b>修改内容</b>、<b>导出</b>、<b>浏览器打开原帖</b>、<b>打标签和置顶</b>、<b>加入定时任务</b> 等操作</li>
+                    <li><b>批量模式</b>下，可勾选多个帖子进行统一更新、删除、导出或<b>批量加入定时更新</b></li>
+                    <li>提供按模式、关键字和标签内容搜索与筛选帖子</li>
                     <li>支持<b>左键点击帖子</b>直接打开浏览，也兼容使用本地默认 Markdown 渲染的编辑器（如 <b>VS Code</b>、<b>Obsidian</b>）</li>
+                </ul>
+            </div>
+            <div class="guide-card">
+                <h3>定时任务模块</h3>
+                <ul>
+                    <li>在左侧导航栏选择 <b>定时任务</b> 页面</li>
+                    <li>支持新建、编辑、删除任务，以及启用/暂停、立即执行和查看上次/下次执行时间</li>
+                    <li>任务动作固定为 <b>增量更新</b>，只抓取新增楼层，不改动已有本地数据</li>
+                    <li>执行周期支持<b>按小时</b>（半小时或整小时间隔）、<b>按天</b>、<b>按周</b></li>
+                    <li>可选择多个需要定时更新的帖子，支持搜索和「全选可见」</li>
+                    <li>当前版本在 TiebaShelf 运行期间自动检查并执行到期任务，<b>最小化到系统托盘后仍会继续</b>；按天/按周任务如果启动时发现已过计划时间，会补跑一次</li>
+                    <li>任务完成或失败时可在设置中开启系统通知；也可以在命令行使用 <code>tiebashelf task run &lt;ID&gt;</code> 手动执行</li>
                 </ul>
             </div>
             <div class="guide-card">
@@ -181,10 +205,24 @@
                 <ul>
                     <li>在左侧导航栏选择 <b>导入</b> 页面</li>
                     <li>选择 <b>TiebaShelf_share_xxx</b> 导出文件夹</li>
-                    <li>系统自动校验数据完整性（JSON / Markdown / 图片）</li>
+                    <li>系统自动校验数据完整性（JSON / Markdown / 图片），并展示不完整条目</li>
                     <li>勾选需要导入的帖子，支持按需选择</li>
-                    <li>已存在帖子会提示合并确认，可对比本地与导入版本的楼层数</li>
+                    <li>已存在帖子会列出本地与导入版本的楼层信息，并让你选择<b>合并</b>或<b>跳过</b>，不会静默覆盖</li>
                     <li>导入时保留本地 <b>最后抓取时间</b>，不覆盖已有进度</li>
+                </ul>
+            </div>
+            <div class="guide-card">
+                <h3>命令行 CLI</h3>
+                <ul>
+                    <li>发布包中 CLI 位于 <code>cli/</code> 目录：<code>TiebaShelfCLI.exe</code> 与包装脚本 <code>tiebashelf.cmd</code>；包装脚本会自动把数据根目录设为程序根目录，与 GUI 共用同一份 <code>data/</code></li>
+                    <li>无需手动配置 PATH：在 <b>设置 → 命令行工具</b> 中点击 <b>添加到 PATH</b>，之后新打开终端或重启 Agent 会话即可直接运行 <code>tiebashelf --version</code> 等命令；如果移动了软件目录，点击 <b>更新 PATH</b> 覆盖旧位置，也可以随时从 PATH 移除</li>
+                    <li>在 PowerShell 的当前目录临时运行也可加 <code>.\</code>，例如 <code>.\tiebashelf.cmd --help</code> 或 <code>.\tiebashelf --version</code></li>
+                    <li><b>查询</b>：<code>tiebashelf stats</code>、<code>post list</code>、<code>post get &lt;帖子&gt;</code>、<code>post search &lt;关键词&gt;</code></li>
+                    <li><b>爬取/更新</b>：<code>post crawl</code>、<code>post update</code>、<code>post recrawl</code>，支持批量参数与单个参数模式后缀（如 <code>123456_see_lz</code>）</li>
+                    <li><b>管理</b>：<code>post delete &lt;帖子&gt; --yes</code>、<code>post tag</code>（<code>--add</code> / <code>--remove</code> / <code>--set</code> / <code>--clear</code>）、<code>post pin</code>、<code>post unpin</code></li>
+                    <li><b>导入导出</b>：<code>export &lt;帖子&gt; -o &lt;目录&gt;</code>、<code>import &lt;导出目录&gt;</code>，冲突时使用 <code>--conflict merge</code> 或 <code>--conflict skip</code></li>
+                    <li><b>定时任务</b>：<code>task list</code>、<code>task get</code>、<code>task status</code>、<code>task run &lt;ID&gt;</code>、<code>task add</code>、<code>task remove &lt;ID&gt; --yes</code>、<code>task enable</code>、<code>task disable</code></li>
+                    <li>所有命令支持 <code>--json</code> 输出机器可读结果，使用 <code>-h/--help</code> 查看中文帮助；GUI 与 CLI 全局互斥，同一时间只能运行其中一个</li>
                 </ul>
             </div>
         </div>
@@ -198,6 +236,9 @@
         </div>
         <div class="note-item">
             <b>验证拦截</b>：请勿一次性爬取大量帖子。如被多次拦截，请停止使用任何爬取功能，等待若干小时。
+        </div>
+        <div class="note-item">
+            <b>数据备份</b>：定时任务、批量操作和导入前建议先备份整个 <code>data/</code> 目录，重要存档可定期导出分享包。
         </div>
         <div class="note-item">
             <b>问题反馈</b>：如果在使用过程中遇到任何错误或问题，请通过下方链接联系开发者。

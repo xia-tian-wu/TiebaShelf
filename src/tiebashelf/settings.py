@@ -16,15 +16,18 @@ SETTINGS_VERSION = 1
 
 VALID_CLOSE_ACTIONS = ("ask", "minimize_to_tray", "quit")
 BOOL_SETTING_KEYS = (
+    "notifications_enabled",
     "notify_task_finished",
     "check_update_on_startup",
 )
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "close_action": "ask",
+    "notifications_enabled": True,
     "notify_task_finished": True,
     "check_update_on_startup": True,
     "last_update_check": "",
+    "cli_path": "",
 }
 
 
@@ -47,6 +50,10 @@ def normalize_settings(raw: Any) -> dict[str, Any]:
     if isinstance(last_update_check, str):
         result["last_update_check"] = last_update_check.strip()
 
+    cli_path = raw.get("cli_path")
+    if isinstance(cli_path, str):
+        result["cli_path"] = cli_path.strip()
+
     return result
 
 
@@ -63,9 +70,15 @@ class SettingsManager:
         return self.as_dict()
 
     def _load(self) -> dict[str, Any]:
-        # 文件不存在时使用默认值，不主动创建文件
         if not self.path.exists():
-            return copy.deepcopy(DEFAULT_SETTINGS)
+            settings = copy.deepcopy(DEFAULT_SETTINGS)
+            self._settings = settings
+            try:
+                self._save()
+                logger.info(f"设置文件不存在，已创建默认设置：{self.path}")
+            except Exception as e:
+                logger.warning(f"创建设置文件失败，将使用默认设置: {e}")
+            return settings
 
         try:
             with open(self.path, "r", encoding="utf-8") as f:
@@ -98,9 +111,9 @@ class SettingsManager:
                 if not isinstance(value, bool):
                     raise ValueError(f"设置项 {key} 必须为布尔值")
                 normalized[key] = value
-            elif key == "last_update_check":
+            elif key in ("last_update_check", "cli_path"):
                 if not isinstance(value, str):
-                    raise ValueError("设置项 last_update_check 必须为字符串")
+                    raise ValueError(f"设置项 {key} 必须为字符串")
                 normalized[key] = value.strip()
             else:
                 raise ValueError(f"未知的设置项: {key}")
@@ -125,8 +138,10 @@ class SettingsManager:
         payload = {
             "version": SETTINGS_VERSION,
             "close_action": self._settings["close_action"],
+            "notifications_enabled": self._settings["notifications_enabled"],
             "notify_task_finished": self._settings["notify_task_finished"],
             "check_update_on_startup": self._settings["check_update_on_startup"],
             "last_update_check": self._settings["last_update_check"],
+            "cli_path": self._settings["cli_path"],
         }
         atomic_write_json(self.path, payload)
