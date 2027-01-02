@@ -1,11 +1,19 @@
+import shutil
 import tempfile
 import uuid
 from pathlib import Path
 
 from markdown_it import MarkdownIt
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtWebEngineCore import QWebEngineContextMenuRequest, QWebEnginePage
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QMessageBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QMenu,
+    QMessageBox,
+    QVBoxLayout,
+    QWidget,
+)
 
 
 def build_standalone_html(md_path: Path, html_body: str) -> str:
@@ -281,6 +289,12 @@ body.dark-mode .search-nav-btn {{ color: #aaa; }} body.dark-mode .search-nav-btn
 ::-webkit-scrollbar-thumb {{ background: #888; border-radius: 5px; opacity: 0.8; }}
 ::-webkit-scrollbar-thumb:hover {{ background: #555; opacity: 1; }}
 body.dark-mode ::-webkit-scrollbar-track {{ background: #2d2d44; }}
+
+/* --- 打印/PDF 导出 --- */
+@media print {{
+    .floating-tools {{ display: none !important; }}
+    .toc-wrapper {{ display: none !important; }}
+}}
 </style>
 </head>
 <body>
@@ -774,18 +788,35 @@ def render_markdown_to_temp_html(md_path: Path) -> Path:
     return temp_path
 
 
-def cleanup_stale_temp_html():
-    """删除 %TEMP% 中所有 Tshelf_render_*.html 遗留文件"""
+def cleanup_stale_temp_files():
+    """删除 %TEMP% 中遗留的渲染 HTML 文件和 PDF 导出临时目录"""
     temp_dir = Path(tempfile.gettempdir())
     for f in temp_dir.glob("Tshelf_render_*.html"):
         try:
             f.unlink()
         except OSError:
             pass
+    for d in temp_dir.glob("Tshelf_pdf_*"):
+        if d.is_dir():
+            shutil.rmtree(d, ignore_errors=True)
+
+
+class bai_ReaderWebView(QWebEngineView):
+    """阅读器专用 WebView：拦截 Chromium 默认右键菜单。"""
+
+    def __init__(self, viewer):
+        super().__init__(viewer)
+        self._viewer = viewer
+
+    def contextMenuEvent(self, event):
+        self._viewer.show_context_menu(event.globalPos())
+        event.accept()
 
 
 class MarkdownViewer(QWidget):
     """Markdown 阅读器组件 - 使用 QWebEngineView 渲染"""
+
+    close_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -796,9 +827,81 @@ class MarkdownViewer(QWidget):
     def init_ui(self):
         layout = QVBoxLayout()
         layout.setContentsMargins(0, 0, 0, 0)
-        self.web_view = QWebEngineView()
+        self.web_view = bai_ReaderWebView(self)
         layout.addWidget(self.web_view)
         self.setLayout(layout)
+
+    def show_context_menu(self, global_pos):
+        """显示阅读器自定义右键菜单，替换 Chromium 默认菜单。"""
+        page = self.web_view.page()
+        request = self.web_view.lastContextMenuRequest()
+        link_url = request.linkUrl() if request is not None else QUrl()
+        media_url = request.mediaUrl() if request is not None else QUrl()
+        has_link = link_url.isValid() and not link_url.isEmpty()
+        has_image = (
+            request is not None
+            and request.mediaType()
+            == QWebEngineContextMenuRequest.MediaType.MediaTypeImage
+        )
+        menu = QMenu(self)
+        menu.setObjectName("readerMenu")
+        menu.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        menu.setFixedWidth(220)
+
+        copy_action = menu.addAction("复制")
+        copy_action.setEnabled(bool(page.selectedText()))
+        copy_action.triggered.connect(
+            lambda: page.triggerAction(QWebEnginePage.WebAction.Copy)
+        )
+
+        if has_link:
+            copy_link_action = menu.addAction("复制链接地址")
+            link_url_text = link_url.toString()
+            copy_link_action.triggered.connect(
+                lambda _checked=False, url=link_url_text: QApplication.clipboard().setText(url)
+            )
+
+            copy_md_link_action = menu.addAction("复制为 Markdown 链接")
+            link_text = request.linkText().strip() or link_url_text
+            copy_md_link_action.triggered.connect(
+                lambda _checked=False, text=link_text, url=link_url_text: QApplication.clipboard().setText(
+                    f"[{text}]({url})"
+                )
+            )
+
+        if has_image:
+            copy_image_action = menu.addAction("复制图片")
+            copy_image_action.triggered.connect(
+                lambda: page.triggerAction(
+                    QWebEnginePage.WebAction.CopyImageToClipboard
+                )
+            )
+
+            copy_image_url_action = menu.addAction("复制图片地址")
+            image_url_text = media_url.toString()
+            copy_image_url_action.triggered.connect(
+                lambda _checked=False, url=image_url_text: QApplication.clipboard().setText(url)
+            )
+
+        menu.addSeparator()
+
+        select_all_action = menu.addAction("全选")
+        select_all_action.triggered.connect(
+            lambda: page.triggerAction(QWebEnginePage.WebAction.SelectAll)
+        )
+
+        refresh_action = menu.addAction("刷新")
+        refresh_action.triggered.connect(
+            lambda: page.triggerAction(QWebEnginePage.WebAction.Reload)
+        )
+
+        menu.addSeparator()
+
+        close_action = menu.addAction("关闭帖子")
+        close_action.triggered.connect(self.close_requested.emit)
+
+        menu.exec(global_pos)
+        menu.deleteLater()
 
     def load_markdown(self, md_path: Path) -> bool:
         """加载并渲染 Markdown 文件"""

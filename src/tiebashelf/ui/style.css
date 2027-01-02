@@ -157,3 +157,34 @@ QMenu#postMenu::separator {
     background-color: #5C636A; /* 比菜单背景稍浅的灰色，不突兀 */
     margin: 4px 8px;           /* 分隔线和菜单边缘的间距 */
 }
+
+/* 阅读器右键菜单：浅色悬浮卡片风格 */
+QMenu#readerMenu {
+    background-color: #F8F9FA;
+    border: 1px solid #CFD6DE;
+    border-radius: 8px;
+    padding: 6px 0;
+    color: #343A40;
+}
+
+QMenu#readerMenu::item {
+    padding: 8px 28px 8px 14px;
+    margin: 2px 6px;
+    border-radius: 6px;
+    text-align: left;
+}
+
+QMenu#readerMenu::item:selected {
+    background-color: #D6E8FF;
+    color: #0B4F9C;
+}
+
+QMenu#readerMenu::item:disabled {
+    color: #ADB5BD;
+}
+
+QMenu#readerMenu::separator {
+    height: 1px;
+    background-color: #DEE2E6;
+    margin: 5px 10px;
+}

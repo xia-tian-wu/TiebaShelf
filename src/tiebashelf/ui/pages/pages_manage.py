@@ -47,6 +47,7 @@ class ManageItemWidget(QWidget):
     manage_tags_requested = Signal(str)
     toggle_pin_requested = Signal(str)
     add_to_schedule_requested = Signal(str)
+    pdf_export_requested = Signal(str)
 
     def __init__(self, post_key: str, display_name: str, url: str, file_path: str,
                  tags: list[str] | None = None, pinned: bool = False, parent=None):
@@ -193,7 +194,7 @@ class ManageItemWidget(QWidget):
         menu.addAction(tag_action)
 
         # 加入定时任务
-        schedule_action = QAction("加入定时任务...", self)
+        schedule_action = QAction("加入定时任务", self)
         schedule_action.triggered.connect(
             lambda: self.add_to_schedule_requested.emit(self.post_key)
         )
@@ -220,6 +221,13 @@ class ManageItemWidget(QWidget):
         export_action = QAction("导出帖子", self)
         export_action.triggered.connect(self.export_post)
         menu.addAction(export_action)
+
+        # 转换为 PDF
+        pdf_action = QAction("转换为 PDF", self)
+        pdf_action.triggered.connect(
+            lambda: self.pdf_export_requested.emit(self.post_key)
+        )
+        menu.addAction(pdf_action)
 
         menu.addSeparator()
         
@@ -600,6 +608,7 @@ class PageManage(QWidget):
         self.progress_mgr = main_window.global_progress_mgr if main_window else None
         self.is_task_running = False  # 全局任务锁
         self.viewer_window = None  # Markdown 阅读器窗口实例
+        self._pdf_job = None
 
         self.init_ui()
         # 初始化时加载帖子列表
@@ -688,24 +697,24 @@ class PageManage(QWidget):
         batch_btn_layout = QHBoxLayout(self.batch_button_bar)
         
         self.batch_update_btn = QPushButton("批量增量更新")
-        self.batch_recrawl_btn = QPushButton("批量重新爬取")
+        self.batch_pdf_btn = QPushButton("批量转换为 PDF")
         self.batch_delete_btn = QPushButton("批量删除")
         self.batch_export_btn = QPushButton("批量导出")
         self.batch_schedule_btn = QPushButton("批量加入定时")
 
         # 批量操作按钮事件
         self.batch_update_btn.clicked.connect(self.batch_update)
-        self.batch_recrawl_btn.clicked.connect(self.batch_recrawl)
+        self.batch_pdf_btn.clicked.connect(self.batch_pdf)
         self.batch_delete_btn.clicked.connect(self.batch_delete)
         self.batch_export_btn.clicked.connect(self.batch_export)
         self.batch_schedule_btn.clicked.connect(self.batch_add_schedule)
 
         for btn in [
             self.batch_update_btn,
-            self.batch_recrawl_btn,
-            self.batch_delete_btn,
+            self.batch_pdf_btn,
             self.batch_export_btn,
             self.batch_schedule_btn,
+            self.batch_delete_btn,
         ]:
             batch_btn_layout.addWidget(btn)
 
@@ -761,6 +770,7 @@ class PageManage(QWidget):
                     item_widget.manage_tags_requested.connect(self.open_tag_editor)
                     item_widget.toggle_pin_requested.connect(self.handle_toggle_pin)
                     item_widget.add_to_schedule_requested.connect(self.add_post_to_schedule)
+                    item_widget.pdf_export_requested.connect(self.export_post_pdf)
                     item_widget.set_batch_mode(current_batch_mode)
                     item_widget.set_scheduled(post_key in scheduled_keys)
 
@@ -903,7 +913,7 @@ class PageManage(QWidget):
         """更新批量按钮的启用状态"""
         has_selection = len(self.selected_keys) > 0
         self.batch_update_btn.setEnabled(has_selection)
-        self.batch_recrawl_btn.setEnabled(has_selection)
+        self.batch_pdf_btn.setEnabled(has_selection)
         self.batch_delete_btn.setEnabled(has_selection)
         self.batch_export_btn.setEnabled(has_selection)
         self.batch_schedule_btn.setEnabled(has_selection)
@@ -969,7 +979,7 @@ class PageManage(QWidget):
             
         # 禁用批量操作按钮
         self.batch_update_btn.setEnabled(False)
-        self.batch_recrawl_btn.setEnabled(False)
+        self.batch_pdf_btn.setEnabled(False)
         self.batch_delete_btn.setEnabled(False)
         self.batch_export_btn.setEnabled(False)
         self.batch_schedule_btn.setEnabled(False)
@@ -1030,9 +1040,9 @@ class PageManage(QWidget):
             
             # 启动异步任务
             if task_type == "update":
-                self.start_async_task(update_urls=[url], post_keys=[post_key], task_type=task_type)
+                self.start_async_task(update_urls=[url], task_type=task_type)
             elif task_type == "recrawl":
-                self.start_async_task(recrawl_urls=[url], post_keys=[post_key], task_type=task_type)
+                self.start_async_task(recrawl_urls=[url], task_type=task_type)
         except Exception as e:
             logger.error(f"获取帖子信息失败: {e}")
             QMessageBox.critical(self, "错误", f"获取帖子信息失败: {str(e)}")
@@ -1153,7 +1163,7 @@ class PageManage(QWidget):
             self.is_task_running = False
 
     # === 批量操作 ===
-    def handle_batch(self, task_type: str):
+    def handle_batch(self):
         """批量增量更新"""
         if self.is_task_running or (
             self.main_window and self.main_window.any_task_running(exclude=self)
@@ -1179,21 +1189,133 @@ class PageManage(QWidget):
                 return
                 
             # 启动异步任务
-            if task_type == "update":
-                self.start_async_task(update_urls=update_urls, post_keys=list(self.selected_keys), task_type=task_type)
-            elif task_type == "recrawl":
-                self.start_async_task(recrawl_urls=update_urls, post_keys=list(self.selected_keys), task_type=task_type)
+            self.toggle_batch_mode(False)
+            self.start_async_task(update_urls=update_urls, task_type="update")
         except Exception as e:
             logger.error(f"批量操作准备失败: {e}")
             QMessageBox.critical(self, "错误", f"批量操作准备失败: {str(e)}")
             
     def batch_update(self):
         """批量增量更新"""
-        self.handle_batch(task_type="update")
+        self.handle_batch()
 
-    def batch_recrawl(self):
-        """批量重新爬取"""
-        self.handle_batch(task_type="recrawl")
+    def batch_pdf(self):
+        """批量将选中帖子转换为 PDF"""
+        if not self.selected_keys:
+            QMessageBox.information(self, "提示", "请先选择要转换为 PDF 的帖子。")
+            return
+        self.export_posts_to_pdf(list(self.selected_keys))
+
+    def export_post_pdf(self, post_key: str):
+        """单个帖子转换为 PDF"""
+        self.export_posts_to_pdf([post_key])
+
+    def export_posts_to_pdf(self, post_keys: list[str]):
+        """解析帖子并启动 PDF 导出任务"""
+        if self.is_task_running or (
+            self.main_window and self.main_window.any_task_running(exclude=self)
+        ):
+            QMessageBox.warning(self, "操作受限", "当前有任务正在执行，请等待完成后再操作。")
+            return
+
+        if not post_keys:
+            QMessageBox.information(self, "提示", "请先选择要转换为 PDF 的帖子。")
+            return
+
+        from tiebashelf.ui.pdf_export import (
+            MAX_PDF_EXPORT_ITEMS,
+            PdfExportJob,
+            build_pdf_export_plan,
+        )
+
+        unique_count = len(dict.fromkeys(post_keys))
+        if unique_count > MAX_PDF_EXPORT_ITEMS:
+            QMessageBox.warning(
+                self,
+                "提示",
+                f"单次最多导出 {MAX_PDF_EXPORT_ITEMS} 个帖子，当前选择了 {unique_count} 个。",
+            )
+            return
+
+        folder = QFileDialog.getExistingDirectory(self, "选择 PDF 导出保存位置")
+        if not folder:
+            return
+
+        try:
+            plan = build_pdf_export_plan(post_keys, self.index_manager, folder)
+        except Exception as e:
+            logger.error(f"准备 PDF 导出失败: {e}")
+            QMessageBox.critical(self, "错误", f"准备 PDF 导出失败：{str(e)}")
+            return
+
+        if not plan.get("export_dir"):
+            message = plan.get("error") or "没有可导出的帖子"
+            details = []
+            for item in plan.get("items") or []:
+                if item.get("error"):
+                    label = item.get("title") or item.get("post_key") or "未知帖子"
+                    details.append(f"- {label}: {item['error']}")
+            if details:
+                message += "\n\n" + "\n".join(details[:8])
+                if len(details) > 8:
+                    message += f"\n... 另有 {len(details) - 8} 项"
+            QMessageBox.warning(self, "导出失败", message)
+            return
+
+        self.is_task_running = True
+        self.toggle_batch_mode(False)
+        self.disable_all_controls()
+        self.status_label.setText("准备导出 PDF...")
+
+        job = PdfExportJob(plan["export_dir"], plan["items"], self)
+        job.progress.connect(self._on_pdf_progress)
+        job.finished.connect(self._on_pdf_finished)
+        self._pdf_job = job
+        job.start()
+
+    def _on_pdf_progress(self, current: int, total: int, display_name: str):
+        self.status_label.setText(f"正在导出 PDF [{current}/{total}]：{display_name}")
+
+    def _on_pdf_finished(self, report: dict):
+        job = self._pdf_job
+        self._pdf_job = None
+        if job is not None:
+            job.deleteLater()
+
+        self.is_task_running = False
+        self.enable_all_controls()
+
+        items = report.get("items") or []
+        success = sum(1 for item in items if item.get("status") == "success")
+        failed = sum(1 for item in items if item.get("status") == "error")
+        skipped = sum(1 for item in items if item.get("status") == "skipped")
+        self.status_label.setText(
+            f"PDF 导出完成：成功 {success}，失败 {failed}，跳过 {skipped}"
+        )
+
+        lines = [
+            f"导出目录：\n{report.get('export_dir')}",
+            "",
+            f"成功：{success}  失败：{failed}  跳过：{skipped}",
+        ]
+        not_exported = [item for item in items if item.get("status") != "success"]
+        if not_exported:
+            lines.append("")
+            lines.append("未导出：")
+            for item in not_exported[:5]:
+                label = item.get("title") or item.get("post_key") or "未知帖子"
+                lines.append(f"- {label}: {item.get('error', '未知错误')}")
+            if len(not_exported) > 5:
+                lines.append(f"... 另有 {len(not_exported) - 5} 项")
+
+        message = "\n".join(lines)
+        if failed == 0 and skipped == 0:
+            QMessageBox.information(self, "导出成功", message)
+        else:
+            QMessageBox.warning(self, "导出完成", message)
+
+        if success > 0:
+            self.clear_selection()
 
     def batch_delete(self):
         """批量删除"""
@@ -1303,7 +1425,7 @@ class PageManage(QWidget):
         else:
             QMessageBox.warning(self, "导出失败", "导出过程中出现错误，请查看日志")
 
-    def start_async_task(self, update_urls=None, recrawl_urls=None, post_keys=None, task_type="update"):
+    def start_async_task(self, update_urls=None, recrawl_urls=None, task_type="update"):
         """启动异步任务"""
 
         self.cleanup_worker()

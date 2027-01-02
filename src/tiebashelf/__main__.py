@@ -37,7 +37,7 @@ from tiebashelf.ui.pages.pages_import import PageImport
 from tiebashelf.ui.pages.pages_manage import PageManage
 from tiebashelf.ui.pages.pages_settings import PageSettings
 from tiebashelf.ui.pages.pages_task import PageTask
-from tiebashelf.ui.pages.widgets.markdown_viewer import cleanup_stale_temp_html
+from tiebashelf.ui.pages.widgets.markdown_viewer import cleanup_stale_temp_files
 from tiebashelf.ui.pages.widgets.progress_manager import TaskProgressManager
 
 
@@ -51,7 +51,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self, app_instance: QApplication, settings_manager: SettingsManager | None = None):
         super().__init__()
-        cleanup_stale_temp_html()
+        cleanup_stale_temp_files()
         self.settings = settings_manager or SettingsManager()
         self._cleaned_up = False
         self.setWindowTitle(f"TiebaShelf v{APP_VERSION}")
@@ -347,7 +347,7 @@ class MainWindow(QMainWindow):
         if self.tray_icon is not None:
             self.tray_icon.hide()
 
-        cleanup_stale_temp_html()
+        cleanup_stale_temp_files()
 
     def request_quit(self) -> None:
         if self.any_task_running():

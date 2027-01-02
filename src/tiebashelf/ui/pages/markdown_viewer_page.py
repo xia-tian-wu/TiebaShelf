@@ -100,6 +100,9 @@ class MarkdownViewerWindow(QMainWindow):
 
             # 创建新的阅读器实例
             viewer = MarkdownViewer()
+            viewer.close_requested.connect(
+                lambda v=viewer: self._close_viewer(v)
+            )
 
             # 加载 Markdown 文件
             if not viewer.load_markdown(md_path):
@@ -128,6 +131,13 @@ class MarkdownViewerWindow(QMainWindow):
                 f"无法打开 Markdown 文件：\n{str(e)}"
             )
             return False
+
+    def _close_viewer(self, viewer):
+        """关闭指定阅读器所在的标签页。"""
+        for i in range(self.tab_widget.count()):
+            if self.tab_widget.widget(i) is viewer:
+                self.close_tab(i)
+                return
 
     def clear_all(self):
         """关闭所有标签页"""
